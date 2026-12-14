@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "minimal",
+  "name": "🍸 极简粉黑",
+  "author": "mamizou-trick",
+  "description": "炭黑与玫瑰粉的六色像素画，搭配阶梯切角和柔和的粉黑漩涡。",
+  "baseTheme": "minimal",
+  "particles": "vortex",
+  "assets": {
+    "cupFull": "cup-full.png",
+    "cupEmpty": "cup-empty.png",
+    "bottle": "bottle.png",
+    "coins": "coins.png",
+    "candles": "candles.png"
+  },
+  "locales": {
+    "zh-CN": {
+      "skinName": "🍸 极简粉黑"
+    },
+    "en-US": {
+      "skinName": "🍸 Minimal"
+    }
+  }
+}

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="minimal" data-skin="minimal">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/brand/mamizou.ico">
+  <title>mamizou-trick</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="prints" aria-hidden="true" width="0" height="0">
+    <defs>
+      <g id="cardPrint">
+        <path fill="var(--stock)" d="M5 3L36 1 74 3 103 1 125 4 129 48 127 52 130 69 127 142 129 166 121 175 77 174 60 176 49 175 8 176 2 170 3 121 1 115 3 73 1 38Z"/>
+        <path fill="currentColor" d="M3 29L6 5 18 6 22 3 63 5 39 8 11 8ZM74 5L123 3 119 7 81 8ZM125 9L126 61 122 41 123 45ZM125 73L126 135 122 162 121 128ZM122 170L97 172 75 170 98 169 106 166ZM65 172L7 173 5 140 10 165 45 169ZM4 129L4 86 7 65 6 111ZM6 53L7 33 10 22Z"/>
+        <path fill="currentColor" opacity=".28" d="M12 78L32 59 17 58 30 49 12 39 44 41 34 17 53 30 63 10 73 28 89 13 84 37 118 30 102 51 119 61 98 67 112 84 86 79 89 95 65 85 42 96 45 83 24 90 29 76Z"/>
+        <path fill="currentColor" d="M10 106L31 98 23 103 94 100 73 103 115 103 117 128 86 130 101 127 40 129 53 127 12 130Z"/>
+        <path fill="var(--stock)" d="M14 107L113 105 114 125 14 127Z"/>
+        <path fill="currentColor" d="M14 22L19 11 21 18 27 19 20 22 17 32 16 23 10 25ZM109 12L113 21 121 23 114 25 111 33 110 25 103 21 109 21ZM15 142L18 154 31 162 14 160ZM20 139L29 154 23 152ZM100 160L116 140 114 161 108 157 107 162ZM96 156L110 138 102 155Z"/>
+        <path fill="currentColor" opacity=".72" d="M9 98L18 87 13 96ZM14 100L23 87 19 96ZM20 99L28 90 26 96ZM106 93L117 83 115 88ZM110 97L120 87 119 90ZM115 98L122 92 120 98ZM13 136L54 132 31 135ZM63 165L91 161 77 165Z"/>
+      </g>
+    </defs>
+  </svg>
+  <div class="scene" aria-hidden="true">
+    <div id="backdrop"></div>
+    <canvas id="leaves" hidden></canvas>
+    <img id="vortex" alt="" hidden>
+    <div id="motes"></div>
+    <div class="wings"></div>
+    <div class="countertop"><div class="surface"></div></div>
+    <div id="chains"></div>
+  </div>
+  <header>
+    <h1><span id="emblem"></span>mamizou-trick</h1>
+    <div class="strategy">
+      <nav id="modes" data-aria="goalLabel">
+        <button data-goal="campaign" aria-pressed="true" data-i18n="campaign"></button>
+        <button data-goal="FARM_COINS" aria-pressed="false" data-i18n="farm"></button>
+      </nav>
+      <div id="playstyle" role="group" data-aria="styleLabel">
+        <button data-mode="PUSH_WIN" aria-pressed="true" data-i18n="steady"></button>
+        <button data-mode="SHOWTIME" aria-pressed="false" data-i18n="showtime"></button>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="live" data-title="liveTip"><b></b>UE4SS <span data-i18n="checking"></span></button>
+      <button id="autoPlay" aria-pressed="false"></button>
+      <button id="theme"><span id="themeName"></span></button>
+      <button id="pinWindow" class="icon-btn" type="button" aria-pressed="false" data-title="pinTip" hidden>📌</button>
+      <button id="settings" aria-controls="drawer" aria-expanded="false" data-i18n="settings"></button>
+    </div>
+  </header>
+  <main>
+    <section class="score" data-aria="scoreLabel">
+      <svg class="slate" viewBox="0 0 320 260" preserveAspectRatio="none" aria-hidden="true">
+        <path class="horns" fill="#050106" d="M51 27Q77 5 68-47Q84-15 118-6L149-11 157-21 168-12 191-8Q227-9 252-50Q242-5 271 20L257 28Z"/>
+        <path class="horns" fill="#9e3156" d="M68-46Q80-19 101-12L84-14 91-9 78-13ZM251-47L238-16 221-12 234-19 210-9Z"/>
+        <path class="horns" fill="#fff7ee" d="M70-41L80-25 77-25ZM250-45L242-23 239-24Z"/>
+        <path fill="var(--slate)" d="M1 6L28 3 38 6 93 0 104 3 143 0 230 4 252 0 271 4 317 2 314 26 320 30 317 76 319 84 316 128 320 160 316 169 318 220 312 236 320 232 316 254 272 253 258 260 230 256 186 259 169 256 100 259 82 254 53 258 41 254 2 256 7 247 0 246 4 206 1 189 6 180 2 145 5 123 0 105 4 82Z"/>
+        <path fill="var(--chalk)" opacity=".54" d="M6 25L8 10 29 7 37 10 110 6 38 12 27 10 10 12ZM5 54L10 90 7 117ZM148 6L235 8 249 5 265 10 299 6 264 12 249 8 220 10ZM312 20L314 95 310 66ZM313 148L310 212 308 200ZM310 227L313 246 304 243 291 249 255 247 290 247 303 240 310 242ZM8 196L10 237 20 246 46 245 58 249 143 247 57 251 44 248 15 249 7 236Z"/>
+        <path fill="var(--divider)" d="M159 16L162 36 161 94 164 68 161 171 158 190 158 136 155 151 158 80ZM16 197L88 193 138 196 253 192 301 195 190 196 206 198 84 196Z"/>
+        <path fill="var(--chalk)" opacity=".36" d="M163 48L166 77 163 138ZM161 153L166 144 159 159ZM157 171L165 160 160 170ZM23 201L119 198 51 201ZM251 199L303 196 279 199Z"/>
+        <path fill="var(--chalk)" opacity=".42" d="M5 22L21 8 18 14ZM7 28L26 9 21 17ZM8 35L21 21 18 27ZM289 10L301 4 295 10ZM296 14L316 2 309 9ZM305 17L319 8 312 16ZM6 241L19 228 14 237ZM5 250L21 235 17 242ZM282 250L313 238 298 246ZM293 254L312 245 308 250Z"/>
+      </svg>
+      <div class="gauge" id="goddess"></div>
+      <div class="gauge" id="player"></div>
+      <div class="resources">
+        <div data-resource="coins" data-aria="coins" data-title="coins"><i data-icon="coins"></i><strong id="coinTotal"></strong><span>/ 999</span></div>
+        <div data-resource="candles" data-aria="candles" data-title="candles"><i data-icon="candle"></i><strong id="candleTotal"></strong></div>
+      </div>
+    </section>
+    <section id="logPanel" class="battle-log" data-aria="logLabel">
+      <svg class="slate" viewBox="0 0 320 240" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="var(--ledger)" d="M0 9L29 5 36 2 62 5 99 1 129 6 200 3 221 6 232 2 259 4 319 0 315 14 320 31 316 66 320 95 314 137 317 176 314 219 320 231 295 232 293 236 260 232 216 238 193 235 170 239 117 235 89 239 62 235 40 238 1 232 4 205 1 172 6 166 3 120 6 103 2 87 5 39Z"/>
+        <path fill="var(--chalk)" opacity=".57" d="M8 32L6 12 33 9 40 6 63 9 121 7 61 11 39 8 35 12 9 15ZM134 10L214 9 226 11 234 7 298 8 236 10 225 14 214 11ZM304 7L314 6 310 22 314 39 309 94 311 37 307 25ZM311 106L309 149 312 175 307 155ZM310 203L314 227 295 225 282 230 260 227 206 233 262 225 283 227 297 222 310 224ZM8 206L10 225 43 232 66 229 85 233 144 229 83 235 62 232 44 234 8 228ZM9 166L7 133 10 104 8 64 12 109Z"/>
+        <path fill="var(--chalk)" opacity=".09" d="M223 167L230 162 221 217 217 208ZM242 167L248 164 240 214 235 210ZM258 168L264 163 257 218 253 206ZM276 169L282 165 273 214ZM209 207L286 169 281 178 213 211Z"/>
+        <path fill="var(--chalk)" opacity=".37" d="M4 28L24 7 16 19ZM10 30L27 12 20 22ZM303 20L320 0 317 8ZM304 28L315 15 313 21ZM7 217L21 201 15 212ZM8 224L24 208 19 216ZM11 228L28 215 22 221ZM266 233L305 225 299 230ZM302 232L316 221 314 228Z"/>
+      </svg>
+      <div class="log-head">
+        <h2><span data-i18n="logTitle"></span> <span id="strategyBadge"></span></h2>
+        <button id="clearLog" type="button" data-title="clearTip" data-i18n="clear"></button>
+      </div>
+      <div id="battleLog" role="log" aria-live="polite"></div>
+    </section>
+    <section class="bar" data-aria="tableLabel">
+      <div id="stillLife" aria-hidden="true"></div>
+      <div id="cups"></div>
+      <div class="turn"><span id="turnLabel"></span></div>
+    </section>
+    <section id="decisions" data-aria="decisionsLabel" aria-live="polite">
+      <div id="best" tabindex="0"></div>
+      <div id="ranked"></div>
+    </section>
+    <section class="hand" data-aria="handLabel">
+      <div id="hand"></div>
+    </section>
+  </main>
+  <dialog id="drawer" aria-labelledby="settingsTitle">
+    <div class="row"><h2 id="settingsTitle" data-i18n="settings"></h2><button data-close data-aria="close">×</button></div>
+    <div class="drawer-body">
+      <label class="check language"><span data-i18n="language"></span>
+        <select id="language">
+          <option value="zh-CN" lang="zh-CN" data-i18n="chinese"></option>
+          <option value="en-US" lang="en-US" data-i18n="english"></option>
+        </select>
+      </label>
+      <section class="retreat-setting" aria-labelledby="outsideLabel">
+        <h3 class="row" id="outsideLabel"><span data-i18n="outsideLabel"></span> <span id="endingCount" role="status"></span></h3>
+        <div class="retreat-options" role="group" aria-labelledby="outsideLabel" aria-describedby="outsideHint">
+          <button type="button" data-outside="off" aria-pressed="true" data-i18n="off"></button>
+          <button type="button" data-outside="growth" aria-pressed="false" data-i18n="growth"></button>
+          <button type="button" data-outside="all_endings" aria-pressed="false" data-i18n="endings"></button>
+        </div>
+        <div id="endingControl" hidden><label><span data-i18n="targetEnding"></span> <select id="endingTarget">
+          <option value="" data-i18n="autoEnding"></option>
+          <option value="1" data-i18n="ending01"></option><option value="2" data-i18n="ending02"></option>
+          <option value="3" data-i18n="ending03"></option><option value="4" data-i18n="ending04"></option>
+          <option value="5" data-i18n="ending05"></option><option value="6" data-i18n="ending06"></option>
+          <option value="7" data-i18n="ending07"></option><option value="8" data-i18n="ending08"></option>
+          <option value="9" data-i18n="ending09"></option><option value="10" data-i18n="ending10"></option>
+          <option value="11" data-i18n="ending11"></option>
+        </select></label></div>
+        <p id="outsideHint"></p>
+      </section>
+      <section class="retreat-setting" aria-labelledby="retreatLabel">
+        <h3 id="retreatLabel" data-i18n="retreatLabel"></h3>
+        <div class="retreat-options" role="group" aria-labelledby="retreatLabel" aria-describedby="retreatHint">
+          <button type="button" data-retreat="off" aria-pressed="true" data-i18n="noSL"></button>
+          <button type="button" data-retreat="last_candle" aria-pressed="false" data-i18n="lastCandle"></button>
+          <button type="button" data-retreat="always" aria-pressed="false" data-i18n="always"></button>
+        </div>
+        <p id="retreatHint" aria-live="polite"></p>
+      </section>
+      <div class="oracle-setting">
+        <button id="oracleBtn" type="button" aria-describedby="oracleHint" role="switch" aria-checked="false"><span id="oracleLabel"></span><img id="oracleIcon" alt="" width="20" height="20" hidden><span class="switch"></span></button>
+        <p id="oracleHint" data-i18n="oracleTip"></p>
+      </div>
+      <h3 class="row"><span data-i18n="bridgeTitle"></span> <span id="bridgeStatus" role="status" data-i18n="checking"></span></h3>
+      <label><span data-i18n="gameDir"></span> <input id="gameDirInput" type="text" data-placeholder="gamePlaceholder" autocomplete="off" spellcheck="false"></label>
+      <p id="bridgeHint" data-i18n="bridgeHint"></p>
+      <div class="fields bridge-actions">
+        <button id="installBridge" data-i18n="install"></button>
+        <button id="uninstallBridge" data-i18n="uninstall"></button>
+      </div>
+      <h3 data-i18n="saveTitle"></h3>
+      <p id="saveStatus" role="status" data-i18n="checking"></p>
+      <div class="fields bridge-actions">
+        <button id="backupSave" disabled data-i18n="backup"></button>
+        <button id="restoreSave" disabled data-i18n="restore"></button>
+      </div>
+      <h3 data-i18n="preferences"></h3>
+      <label class="check"><span data-i18n="pace"></span> <select id="autoPace">
+        <option value="1800" selected data-i18n="slow"></option>
+        <option value="1000" data-i18n="normal"></option>
+        <option value="300" data-i18n="fast"></option>
+      </select></label>
+      <label class="check"><span data-i18n="coinControl"></span> <select id="coinControl">
+        <option value="RANDOM" data-i18n="random"></option>
+        <option value="CONTROLLED" data-i18n="controlled"></option>
+      </select></label>
+      <label class="check"><span data-i18n="thresholds"></span> <input id="thresholds" type="checkbox" checked></label>
+      <div class="fields">
+        <label><span data-i18n="depth"></span> <input id="maxDepth" type="number" min="1" max="32"></label>
+        <label><span data-i18n="rollouts"></span> <input id="rollouts" type="number" min="1" max="16384"></label>
+      </div>
+      <details>
+      <summary data-i18n="rewards"></summary>
+      <div class="fields">
+        <label><span data-i18n="winCoins"></span> <input id="winCoins" type="number" min="0" max="999"></label>
+        <label><span data-i18n="overBonus"></span> <input id="overDrunkBonus" type="number" min="0" max="999"></label>
+        <label><span data-i18n="penalty"></span> <input id="lossPenalty" type="number" min="0" max="999"></label>
+      </div>
+      </details>
+    </div>
+    <button id="done" data-close data-i18n="done"></button>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

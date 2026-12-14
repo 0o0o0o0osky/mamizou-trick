@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "id": "geidontei",
+  "name": "🍂 鲵呑亭",
+  "author": "mamizou-trick",
+  "description": "东方二岩猯藏 · 鲵呑亭和风手绘皮肤（残机星符 / 朱漆平盃 / 小判钱币 / 符卡名）",
+  "baseTheme": "geidontei",
+  "particles": "leaves",
+  "spells": {
+    "PUSH_WIN": "変化「二ッ岩家の裁き」",
+    "SHOWTIME": "変化「百鬼妖界の門」",
+    "FARM_COINS": "変化「分福熱湯風呂」",
+    "QUIT_TO_TITLE": "「佐渡の二ッ岩」",
+    "ORACLE": "「神社のお釈迦様」"
+  },
+  "cardSpells": {
+    "DRINK": "酔符「鬼縛りの術」",
+    "INSPECT": "視符「ナズーリンペンデュラム」",
+    "DEVIL_BLESSING": "鬼神「ミッシングパープルパワー」",
+    "DOUBLE_DRINK": "「三歩必殺」",
+    "BELL_OF_CONFUSION": "月眼「月兎遠隔催眠術」",
+    "COOL_OFF": "氷符「アイシクルフォール」",
+    "ICE_PICK": "寒符「リンガリングコールド」",
+    "BREAK_CUP": "神槍「スピア・ザ・グングニル」",
+    "HEAVEN_HELL": "審判「ラストジャッジメント」",
+    "STIMULANT": "秘薬「仙香玉兎」",
+    "DEMON_LIVER": "生薬「国士無双の薬」",
+    "BAD_DRUNK": "狂夢「風狂の夢（ドリームワールド）」",
+    "DEAD_DRUNK": "死符「ギャストリドリーム」",
+    "RESET_SHOT": "七変化「狸の化け学校」",
+    "VOMIT_KISS": "毒符「メランコリックポイズン」"
+  },
+  "assets": {
+    "emblem": "emblem.png",
+    "backdrop": "backdrop.png",
+    "vortex": null,
+    "oracleOpen": "oracle-open.png",
+    "oracleClosed": "oracle-closed.png",
+    "cupFull": "cup-full.png",
+    "cupEmpty": "cup-empty.png",
+    "bottle": "bottle.png",
+    "coins": "coins.png",
+    "candles": "zanki.png",
+    "cards": {}
+  },
+  "locales": {
+    "zh-CN": {
+      "skinName": "🍂 鲵呑亭",
+      "loading": "少女祈祷中...",
+      "playerName": "酒客",
+      "goddessName": "亭主",
+      "coins": "小判",
+      "candles": "残机",
+      "overDrunk": "+10 酩酊",
+      "oracleLabel": "读心",
+      "oracleTip": "提前读出酒杯度数。",
+      "retreatHints": {
+        "last_candle": "仅剩 1 个残机且胜率为 0% 时问心无愧。"
+      },
+      "peeked": "读心",
+      "standbyHint": "少女祈祷中...",
+      "standbyTitle": "静候入席",
+      "standbySub": "进入对局后自动同步",
+      "exploringLabel": "酒吧整备",
+      "autoPlayIdle": "▶ 自动通关",
+      "autoPlayActive": "■ 停止托管",
+      "autoPlayTip": "后台直连托管，不占用鼠标",
+      "modeTips": {
+        "campaign": "按所选打法攻关",
+        "FARM_COINS": "変化「分福熱湯風呂」：优先积攒小判",
+        "PUSH_WIN": "変化「二ッ岩家の裁き」：稳健求高胜率",
+        "SHOWTIME": "変化「百鬼妖界の門」：叠倍率冲 +10 酩酊"
+      }
+    },
+    "en-US": {
+      "skinName": "🍂 Geidontei",
+      "oracleLabel": "Mind Read",
+      "oracleTip": "Read cup values ahead of time.",
+      "peeked": "Mind Read",
+      "playerName": "Guest",
+      "goddessName": "Host",
+      "coins": "Koban",
+      "candles": "Lives",
+      "retreatHints": {
+        "last_candle": "Return to the title screen only at 0% win chance with one life left."
+      },
+      "modeTips": {
+        "FARM_COINS": "Collect as much koban as possible."
+      },
+      "spells": {
+        "PUSH_WIN": "Futatsuiwa Family Judgment",
+        "SHOWTIME": "Gate of the Hundred Spirits",
+        "FARM_COINS": "Bunbuku Hot Pot",
+        "QUIT_TO_TITLE": "The Futatsuiwa of Sado",
+        "ORACLE": "The Buddha at the Shrine"
+      },
+      "cardSpells": {
+        "DRINK": "Oni Binding",
+        "INSPECT": "Nazrin Pendulum",
+        "DEVIL_BLESSING": "Missing Purple Power",
+        "DOUBLE_DRINK": "Three Steps to Victory",
+        "BELL_OF_CONFUSION": "Lunar Rabbit Hypnosis",
+        "COOL_OFF": "Icicle Fall",
+        "ICE_PICK": "Lingering Cold",
+        "BREAK_CUP": "Spear of Gungnir",
+        "HEAVEN_HELL": "Last Judgment",
+        "STIMULANT": "Fragrant Rabbit Elixir",
+        "DEMON_LIVER": "Peerless Medicine",
+        "BAD_DRUNK": "Dream World",
+        "DEAD_DRUNK": "Ghastly Dream",
+        "RESET_SHOT": "Tanuki School",
+        "VOMIT_KISS": "Melancholy Poison"
+      }
+    }
+  }
+}

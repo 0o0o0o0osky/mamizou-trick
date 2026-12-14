@@ -1,0 +1,26 @@
+node_modules/
+dist/
+*.log
+*.bak
+*.tmp
+scratch*
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+decision.json
+state.json
+*.sav
+save-backups/
+
+# Local research and private play only
+/docs/OUT_OF_MATCH_EXPLORATION.md
+/docs/ROUTE_B_DISCARD.md
+/src/benchmark/
+/tests/benchmark.test.ts
+/web/astra/skins/hell-bar/
+/ue4ss-runtime/
+/webview2-runtime/
+/desktop/obj/
+/desktop/bin/
