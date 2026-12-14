@@ -22,6 +22,8 @@ end
 -- trip is passable. The rear counter has a walkable gap on the positive X side.
 function search_waypoint(v,t,id)
     if room(v)~="bar" then return t end
+    -- Stay in the east aisle until clear of the table beside Armor.
+    if id==13 and v.X>360 and v.Y < -20 then return {X=450,Y=35,Z=165} end
     local back=v.Y < -197
     local behind=t.Y < -200 or id==2 or id==11
     if (behind~=back or (v.X>370 and v.Y < -80 and v.Y > -270)) then
@@ -77,7 +79,7 @@ local function pick(s,h,prog,nav,here)
             local soul=h:GetAssignedSoul(id)
             if valid(soul) then
                 local rank=offer_rank(h,prog,soul,nav)
-                if rank and (not runtime.guard_inputs or rank>=920 or nav.target==6 and rank==730) then
+                if rank then
                     prefer(id,rank,safe_text(soul,"SoulID"))
                 end
             end

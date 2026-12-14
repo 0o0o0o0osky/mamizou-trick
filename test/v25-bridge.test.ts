@@ -79,7 +79,9 @@ test('navigation rounds the east side of the bar and avoids a cross-wall vector'
     local book={X=305,Y=-112,Z=179}
     assert(search_waypoint({X=424,Y=-268,Z=96},book,5).Y==0)
     local stool={X=7,Y=-150,Z=153}
-    assert(search_waypoint({X=448,Y=-17,Z=96},stool,13).Y>0)
+    local clear=search_waypoint({X=454,Y=-79,Z=96},{X=-20,Y=60,Z=165},13)
+    assert(clear.X==450 and clear.Y==35 and clear.Z==165)
+    assert(search_waypoint({X=448,Y=-17,Z=96},stool,13).X==55)
     assert(search_waypoint({X=118,Y=30,Z=96},stool,13)==stool)
     return "ok"
   `)
@@ -264,7 +266,7 @@ test('a tip is opened by its entry button only after it has been acquired', () =
   `)
 })
 
-test('a previously visited mirror can offer a key again after a new battle', () => {
+test('a visited mirror offers keys and affordable guarded purchases while respecting the curse gate', () => {
   simulate(`
     local no=function() return false end
     local address=function() return 99 end
@@ -284,6 +286,25 @@ test('a previously visited mirror can offer a key again after a new battle', () 
     local nav={mode="growth"}
     search_poll(s,h,progress,nav)
     assert(nav.goal=="WallMirror" and nav.steer and nav.offer==soul.SoulID)
+    runtime.guard_inputs=true
+    progress.IsEndingAchieved=no
+    progress.GetCoin=function() return 10 end
+    h.GetEffectiveRequiredCoin=function() return 10 end
+    local function check(id,mode,target,expected)
+        soul.SoulID=id
+        local route={mode=mode,target=target}
+        search_poll(s,h,progress,route)
+        if expected then
+            assert(route.goal=="WallMirror" and route.offer==id and route.steer)
+        else
+            assert(route.goal=="Stool" and not route.offer)
+        end
+    end
+    check("SOULS_UNIQUE_WRATH01","growth",nil,true)
+    check("SOULS_COMMON_BLESSED01","growth",nil,true)
+    check("SOULS_UNIQUE_ICE01","growth",4,false)
+    check("SOULS_UNIQUE_ICE01","all_endings",3,false)
+    check("SOULS_UNIQUE_ICE01","all_endings",4,true)
     return "ok"
   `)
 })
