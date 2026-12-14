@@ -235,6 +235,9 @@ function build_live_state_json(glasses, choice_meta)
         meta.canReroll and "true" or "false",
         meta.screen == "FAM_RULE" and runtime.fam_reroll_count or runtime.drink_reroll_count
     )
+    if screen=="DRINK_DECK" and #identities==3 and shelf and shelf[90] then
+        meta_json = meta_json:sub(1, -2) .. ', "hasBlessingDrink": true}'
+    end
     local exec_json = '"' .. json_escape(runtime.LAST_EXEC_MSG) .. '"'
 
     if not in_game_phase then

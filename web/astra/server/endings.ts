@@ -103,6 +103,8 @@ export function campaignTable(request: SolveRequest, state: GameState): GameStat
         if (high > 0 && high * factor + partner < gap + 10 && gap > 0) return false
       }
       if (a.type !== 'PLAY_CARD' || a.cardId !== 'RESET_SHOT') return true
+      if (room && !fragmentHunt && s.hand.length >= 3 && !s.hand.some(c => c.id === 'DEVIL_BLESSING')
+        && s.cups.every(c => c.knownValue === null && !c.multiplier)) return true
       if (hunt) return s.hand.length >= 2 && !s.hand.some(c => c.id === 'COOL_OFF')
       if (wantedCard(request) === 'VOMIT_KISS' && s.hand.length >= 4
         && !s.hand.some(c => c.id === 'VOMIT_KISS') && s.cups.every(c => c.knownValue === null && !c.multiplier)) return true
@@ -167,8 +169,11 @@ export function endingPlan(request: SolveRequest, state: GameState): SolverOptio
     return { mode: 'ACHIEVEMENT', goal: { cardWeights: { COOL_OFF: 50, RESET_SHOT: 0.5 },
       winWeight: 12, overDrunkWeight: 0, score: drawScore } }
   }
+  // A room visit alone cannot earn the fragment. Give a held Kiss a
+  // chance to activate before committing to the knockout.
+  if (wantedCard(request) === 'VOMIT_KISS' && progress?.gameLevel === 3)
+    return { mode: 'SHOWTIME', goal: { playBeforeWin: 'VOMIT_KISS' } }
   const room = target === 2 || (target === 7 && !progress?.paintingsSeen)
-    || (wantedCard(request) === 'VOMIT_KISS' && progress?.gameLevel === 3)
     || (target === 4 && ice === 3 && progress?.achievedEndings?.includes(3)
       && !progress.achievedEndings.includes(2))
     || (target === 3 && !progress?.achievedEndings?.includes(2))

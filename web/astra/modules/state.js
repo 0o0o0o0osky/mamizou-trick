@@ -137,7 +137,7 @@ export async function api(path, data) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   })
   const json = await response.json()
-  if (!response.ok) throw new Error(json.error)
+  if (!response.ok) throw Object.assign(new Error(json.error), { code: json.code })
   return json
 }
 

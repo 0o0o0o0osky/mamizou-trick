@@ -135,12 +135,16 @@ export function solveRequest(request: SolveRequest) {
   // An ending may require a card the win-only evaluator would conserve.
   // Use only a legal candidate with the solver's own hand index and targets.
   const hunt = request.targetEnding === 6
+  // On the three-room route let SHOWTIME save a scout or a forced
+  // drink for a +10 finish instead of unconditionally playing it now.
+  const saveCombo = mode === 'SHOWTIME' && request.targetEnding === 2
   const needsScout = request.progress && screen === 'BEFORE_START' && state.hand.some(c => c.id === 'INSPECT')
+    && !saveCombo
     && state.cups.every(c => c.knownValue === null) && !hunt && result.bestAction?.type === 'DRINK'
     && (result.rankedActions[0]?.winProb ?? 0) < 1
   // Below 10 the multiplier is locked. A safe opening pair also draws
   // another drink's skill and leaves the strongest glass for Fam.
-  const opening = request.progress && mode === 'SHOWTIME' && state.player.drunkenness < 10
+  const opening = request.progress && mode === 'SHOWTIME' && !saveCombo && state.player.drunkenness < 10
     && state.player.maxDrunkenness >= 35 && state.goddess.maxDrunkenness - state.goddess.drunkenness > 25
     && state.cups.length === 3 && state.cups.every(c => (c.multiplier ?? 1) === 1 && (c.knownValue ?? 0) <= 9)
     && Array.isArray(state.remainingPool) && state.remainingPool.every(v => v <= 9)

@@ -100,8 +100,9 @@ async function manageBridge(operation = 'status') {
   } catch (error) {
     if (ticket !== bridgeRequest) return
     setMessage(badge, 'failed')
-    setMessage($('bridgeHint'), 'bridgeHint')
-    notify(bridgeText(error.message))
+    const locked = error.code === 'BRIDGE_FILE_LOCKED'
+    setMessage($('bridgeHint'), locked ? 'bridgeLocked' : 'bridgeHint')
+    notify(locked ? t('bridgeLocked') : bridgeText(error.message))
     $('installBridge').disabled = $('uninstallBridge').disabled = false
   } finally {
     if (ticket === bridgeRequest) gameDirInput.readOnly = false

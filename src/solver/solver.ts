@@ -8,7 +8,7 @@ import type {
   SolverResult, StrategyMode, RetreatPolicy,
 } from '../rules/types.ts'
 import { transpositions } from './transpositions.ts'
-import { rolloutPriority } from './combo.ts'
+import { rolloutPriority, showtimePriority } from './combo.ts'
 import { withRetreat } from './retreat.ts'
 import { formatReason, requireStrategy, reserveCooling } from './strategies.ts'
 import { hasSurvivableDrink, rolloutChoice } from './rollout.ts'
@@ -105,8 +105,10 @@ export function solve(state: GameState, options: SolverOptions = {}): SolverResu
 
   // Bound each root action independently. An incomplete search is discarded
   // in full, never renormalized over just the first few chance branches.
-  const cache = opponentPolicy === baseline && strategy.rolloutPriority === rolloutPriority
-    && (mode === 'PUSH_WIN' || mode === 'SHOWTIME') ? transpositions(state) : undefined
+  const cache = opponentPolicy === baseline && (
+    mode === 'PUSH_WIN' && strategy.rolloutPriority === rolloutPriority ||
+    mode === 'SHOWTIME' && strategy.rolloutPriority === showtimePriority
+  ) ? transpositions(state) : undefined
   let nodesLeft: number
   function chance(s: GameState, action: Action, depth: number): Evaluation | undefined {
     const add = average()

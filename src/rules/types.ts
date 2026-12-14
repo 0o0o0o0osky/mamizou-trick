@@ -100,6 +100,8 @@ export interface OraclePayload {
 }
 
 export interface ChoiceScreenMeta {
+  /** Public, unordered shelf contents before shuffling. */
+  readonly hasBlessingDrink?: boolean
   readonly screen?: 'DRINK_DECK' | 'FAM_RULE' | 'BEFORE_START' | 'DISCARD' | 'COIN_FLIP' | 'COIN_RESULT' | 'NONE'
   readonly rerollCost?: number
   readonly rerolledCount?: number
@@ -151,6 +153,8 @@ export interface BridgeSnapshot {
 }
 
 export interface AchievementGoal {
+  /** A campaign skill to use before taking a SHOWTIME win, if held. */
+  readonly playBeforeWin?: CardId
   readonly winWeight?: number
   readonly overDrunkWeight?: number
   readonly cardWeights?: Readonly<Partial<Record<CardId, number>>>

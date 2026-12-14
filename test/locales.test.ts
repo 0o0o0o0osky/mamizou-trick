@@ -31,6 +31,8 @@ function leaves(tree: object, prefix = ''): Record<string, string[]> {
 }
 
 test('every locale has the same keys and placeholders, including UI references', () => {
+  assert.equal(zh.bridgeLocked, '无法写入桥接文件（可能正被游戏占用或权限不足）。请先完全关闭游戏后再试；如仍失败请以管理员身份运行。')
+  assert.equal(en.bridgeLocked, 'Cannot write bridge files (in use by the game or permission denied). Close the game completely and try again, or run as administrator.')
   const keys = leaves(zh)
   assert.deepEqual(leaves(en), keys)
   const read = (path: string) => readFileSync('web/astra/' + path, 'utf8')

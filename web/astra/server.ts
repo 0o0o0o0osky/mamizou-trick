@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
 import { listCards, listStrategies, listModifiers } from '../../src/api.ts'
 import { saveGuard } from './server/saveGuard.ts'
-import { bridge } from './server/gameBridge.ts'
+import { bridge, bridgeFileError } from './server/gameBridge.ts'
 import { publish, localeFiles } from './server/files.ts'
 import { type SolveRequest, solveRequest, upgradeAdvice } from './server/solver.ts'
 import { scanSkins, skinFile } from './skins.ts'
@@ -177,6 +177,10 @@ const server = createServer(async (req, res) => {
       changingBridge = true
       try {
         return json(await bridge(basename(url.pathname), payload.gameDir, payload.removeDll === true))
+      } catch (error) {
+        const failure = bridgeFileError(error)
+        if (failure) return json(failure, 409)
+        throw error
       } finally {
         changingBridge = false
       }

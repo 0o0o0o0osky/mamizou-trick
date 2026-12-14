@@ -77,6 +77,35 @@ export function adviseDrinkDeckChoice(
   const goddessRoom = state.goddess.maxDrunkenness - state.goddess.drunkenness
   const factor = state.modifiers?.some(m => m.id === 'double-bonus') ? 2 : 1
   const goddessFirst = state.turn === 'GODDESS'
+  const shelf = meta?.screen === 'DRINK_DECK'
+  if (mode === 'SHOWTIME' && (!meta?.screen || shelf) && (!goal || goal === 'OVERKILL')) {
+    const room = state.player.maxDrunkenness - state.player.drunkenness
+    const safe = pool.every((v, i) => drinkAmount(state, 'PLAYER', i, v) < room)
+    const need = (goddessRoom + 10) / factor
+    const finisher = state.hand.some(c => c.usable !== false && finishers.has(c.id))
+    const finishing = goddessRoom <= 10 * factor
+    const budgetLimit = goal || (finishing && (state.round ?? 0) >= 4)
+      ? Math.min(35, budget) : Math.min(25, budget * 0.3)
+    if (safe && meta?.hasBlessingDrink) return keep('保留可抽到恶魔祝福的酒单')
+    if (shelf && !goal && !goddessFirst && !safe && !cards.has('INSPECT') && !cards.has('BREAK_CUP')
+      && count < 2 && cost <= 35) return reroll('避免盲饮致死，保住本轮进度')
+    // With the Goddess drawing first there is no setup drink to pay.
+    // Keep at least the price of one more basic reroll in reserve.
+    if (shelf && !goal && goddessFirst && need <= 18 && maxAlc < need && room >= 10 && count < 2
+      && cost <= Math.min(35, state.coins - 15) && (state.round ?? 1) >= 4)
+      return reroll('女神先饮，换烈酒争取超醉收尾')
+    // Without a confirmed shelf (manual advice), require extra headroom
+    // and don't count on playing a multiplier before the first draw.
+    const canChase = shelf ? goal || cost === 0 || finishing || state.coins >= 150
+      : effectiveRoom >= 0.45 * state.player.maxDrunkenness
+    if (canChase && (safe && room >= 8 || goddessFirst) && count < 3 && cost <= budgetLimit) {
+      if (maxAlc >= need) return keep('保留可打出超醉的烈酒')
+      if ((!goddessFirst || shelf) && cards.has('DEVIL_BLESSING') && maxAlc >= 5 && maxAlc * 2 >= need)
+        return keep('保留可用祝福超醉收尾的烈酒')
+      if (need <= 18 || (finisher && maxAlc < 9 && (goddessRoom <= 25 || maxAlc < 5))
+        || (goddessRoom <= 18 * factor && maxAlc < 9)) return reroll('换烈酒争取超醉收尾')
+    }
+  }
   if (!goddessFirst && meta?.screen === 'DRINK_DECK') {
     const room = state.player.maxDrunkenness - state.player.drunkenness
     const intake = pool.map((v, i) => drinkAmount(state, 'PLAYER', i, v)).sort((a,b) => a-b)
@@ -140,15 +169,6 @@ export function adviseDrinkDeckChoice(
       if (intake.filter(v => v >= room).length >= 2 || (tight && intake[1] >= room * 0.65))
         return reroll('醉意余量紧张，换取更安全的酒单')
     }
-  }
-  const showtime = mode === 'SHOWTIME' && effectiveRoom >= 0.45 * state.player.maxDrunkenness
-  const canChase = cost === 0 || (count <= 2 && cost <= Math.min(25, budget * 0.3))
-  if (showtime && canChase && (goddessFirst || lethalCount === 0)) {
-    if (maxAlc * factor >= goddessRoom + 10) return keep('保留可打出超醉的烈酒')
-    if (goddessRoom + 10 <= 18 * factor
-      || (goddessFirst && cost <= 15 && maxAlc < 10 && goddessRoom <= 18 * factor)
-      || (state.hand.some(c => finishers.has(c.id)) && maxAlc <= 5)
-      || (state.coins >= 350 && maxAlc <= 4)) return reroll('余量充足，换烈酒争取超醉收尾')
   }
   if (goddessFirst) {
     if (minAlc * factor >= goddessRoom || avgAlc >= 5) return keep('女神先饮，保留烈酒')

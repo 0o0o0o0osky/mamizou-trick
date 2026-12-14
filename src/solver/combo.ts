@@ -5,6 +5,14 @@ import type { GameState, Action } from '../rules/types.ts'
 
 /** Price only the public draws. A mean alone cannot certify a safe pair. */
 export function rolloutPriority(state: GameState, action: Action) {
+  return comboPriority(state, action, false)
+}
+
+export function showtimePriority(state: GameState, action: Action) {
+  return comboPriority(state, action, true)
+}
+
+function comboPriority(state: GameState, action: Action, showtime: boolean) {
   if (action.type !== 'PLAY_CARD') return undefined
   const room = state.player.maxDrunkenness - state.player.drunkenness
   const foe = state.goddess.maxDrunkenness - state.goddess.drunkenness
@@ -34,12 +42,15 @@ export function rolloutPriority(state: GameState, action: Action) {
     return survives(x, take(j, worst(j, min))) && survives(take(i, worst(i, min)), y)
   }
   const [a, b] = action.targets
+  const setup = showtime && room > 10 && cups.some(i => take(i) < room)
   switch (action.cardId) {
     case 'RESET_SHOT':
       if (cups.some(i => state.cups[i].knownValue !== null || (state.cups[i].multiplier ?? 1) > 1)
         || state.hand.some(c => ['DOUBLE_DRINK', 'DEVIL_BLESSING', 'INSPECT', 'BREAK_CUP'].includes(c.id))) return -1000
       return undefined
-    case 'INSPECT': return getCupValueDistribution(state, a).length > 1 ? 1080 : -1000
+    case 'INSPECT':
+      if (setup && foe > 18 && cups.every(i => hit(i) < 5)) return -1000
+      return getCupValueDistribution(state, a).length > 1 ? 1080 : -1000
     case 'STIMULANT': {
       const heavy = cups.some(i => take(i) >= Math.min(9, room * 0.5))
       return (state.drinksThisRound ?? 1) >= 2 || heavy ? 1050 : -1
@@ -48,6 +59,15 @@ export function rolloutPriority(state: GameState, action: Action) {
       const rest = cups.filter(i => i !== a)
       const damage = hit(a)
       if (damage <= 0 || value(a) >= 99 || !rest.length) return -1000
+      if (setup) {
+        if (damage >= foe + 10) return -1000
+        const boost = effectiveCard(state, state.hand[action.handIndex])
+        const factor = boost.params?.multiplier ?? 1 + (boost.level ?? 1)
+        const bell = state.hand.some(c => c.id === 'BELL_OF_CONFUSION')
+        if (damage * factor + (bell ? Math.max(...rest.map(hit)) : 0) < foe + 10
+          && state.hand.filter(c => c.id === action.cardId).length === 1) return -1000
+        if (bell && rest.length === 2 && getCupValueDistribution(state, a).length === 1) return 1300 + damage
+      }
       if (rest.length === 1) return take(rest[0]) < room ? 990 + damage : -1000
       const canFinish = rest.length === 2 && safePair(rest[0], rest[1])
         && state.hand.some((c, handIndex) => c.id === 'DOUBLE_DRINK'
@@ -61,11 +81,13 @@ export function rolloutPriority(state: GameState, action: Action) {
       if (last === undefined || !safePair(a, b)) return -1000
       const damage = hit(last)
       const intake = take(a) + take(b)
+      if (setup && damage < foe + 10 && damage < intake + 8) return -1000
       if (damage >= foe || damage >= Math.max(12, foe * 0.5, intake + 4)) return 1100 + damage
       return damage > intake + 3 ? 900 + damage : -1000
     }
     case 'BELL_OF_CONFUSION': {
       if (!cups.some(i => take(i) < room)) return -1000
+      if (setup && cups.reduce((sum, i) => sum + hit(i), 0) < Math.min(18, foe + 10)) return -1000
       const level = effectiveCard(state, state.hand[action.handIndex]).level ?? 1
       return 800 + 15 * level + Math.min(99, cups.reduce((n,i) => n + hit(i), 0))
     }

@@ -1,4 +1,4 @@
-import { rolloutPriority } from './combo.ts'
+import { rolloutPriority, showtimePriority } from './combo.ts'
 import { createRegistry } from '../registry.ts'
 import { drinkOffset, getCard, isDrinkStatus } from '../rules/cards.ts'
 import { drinkAmount } from '../rules/engine.ts'
@@ -188,37 +188,50 @@ registerStrategy({
   },
 })
 
-const finishers = new Set(['DEVIL_BLESSING', 'DOUBLE_DRINK', 'BELL_OF_CONFUSION', 'HEAVEN_HELL'])
+// A deal boundary ends the search, not the match. Price another shot at
+// +10 only if we have room to take a setup drink. Keep these estimates
+// out of the reported probabilities and the actual settlement.
+function showtimeSetup(state: GameState, roomGoal: boolean) {
+  const room = state.player.maxDrunkenness - state.player.drunkenness
+  const remaining = state.goddess.maxDrunkenness - state.goddess.drunkenness
+  const safety = Math.min(1, Math.max(0, (room - 5) / 14))
+  const close = Math.max(0, 1 - remaining / 10)
+  let blessings = 0, force = false, inspect = false
+  for (const card of state.hand) {
+    if (card.id === 'DEVIL_BLESSING') blessings++
+    if (card.id === 'DOUBLE_DRINK' || card.id === 'BELL_OF_CONFUSION') force = true
+    if (card.id === 'INSPECT') inspect = true
+  }
+  // Room visits have a short deadline. Take a shot now more readily
+  // than in a full run, where saving a complete combo is worth more.
+  const combo = (roomGoal ? 0.28 : 0.42) * Math.min(2, blessings) + (force ? 0.04 : 0)
+    + (force && blessings ? (roomGoal ? 0.14 : 0.25) : 0) + (inspect ? 0.03 : 0)
+  return safety * (0.05 + (roomGoal ? 0.4 : 0.7) * close + combo)
+}
 
 registerStrategy({
   id: 'SHOWTIME',
   name: '爽局核弹流 / Overkill Showtime',
-  tieBreak: (_, action) => {
-    if (action.type !== 'PLAY_CARD') return 0
-    if (finishers.has(action.cardId)) return 2
-    if (cooling(action)) return -1000
-    return 1
-  },
-  evaluate(state) {
+  tieBreak: (_, action) => cooling(action) ? -1000 : action.type === 'PLAY_CARD' ? -1 : 0,
+  evaluate(state, goal) {
     const metrics = evaluatePosition(state)
-    // Room visits start at Level 3. Keep the conservative early-round
-    // threshold until a campaign has cleared the first six opponents.
-    const safe = state.player.drunkenness <= ((state.round ?? 0) >= 7 ? 0.75 : 0.55) * state.player.maxDrunkenness
-    // A room visit requires the margin even on the final drink. A settled
-    // overkill carries no further intake risk, regardless of headroom.
-    const roomGoal = state.modifiers?.some(rule => rule.id === 'campaign-cheers')
-    const overWeight = roomGoal ? 3 : safe ? 1.5 : 0.01
-    // A narrow miss leaves room for a boosted final cup on the next deal.
-    const remaining = state.goddess.maxDrunkenness - state.goddess.drunkenness
-    let setup = 0
-    if (safe && !evaluateTerminal(state) && state.hand.some(c => finishers.has(c.id))) {
-      setup = 0.24 * Math.max(0, 1 - remaining / 12)
-      if (remaining > 10 && state.hand.some(c => c.id === 'DEVIL_BLESSING')) setup += 0.08
-    }
-    return { ...metrics, expectedValue: capacityFactor(state)
-      * (metrics.winProb + overWeight * metrics.overDrunkProb + frontierEdge(state) + setup) }
+    const roomGoal = !!state.modifiers?.some(rule => rule.id === 'campaign-cheers')
+    const terminal = evaluateTerminal(state)
+    // Raw gauge snapshots can precede settlement. Retain the steady
+    // valuation under pressure until the engine confirms the outcome.
+    const pressure = state.player.drunkenness > ((state.round ?? 0) >= 7 ? 0.75 : 0.55) * state.player.maxDrunkenness
+    const overWeight = !state.terminal && !roomGoal && pressure ? 0.01 : 2
+    // A completed +10 is safe even if our own final drink used all
+    // but one point. Charge risky lines for actual candle losses.
+    const loss = !roomGoal && terminal === 'PLAYER_LOSS' ? 2 : 0
+    const waiting = goal?.playBeforeWin
+    const premature = terminal && waiting && !state.cardUses?.[waiting] && state.hand.some(c => c.id === waiting)
+    const score = !terminal ? metrics.winProb + showtimeSetup(state, roomGoal) + frontierEdge(state)
+      : premature ? 0.5 * metrics.winProb - loss
+      : metrics.winProb + overWeight * metrics.overDrunkProb - loss
+    return { ...metrics, expectedValue: capacityFactor(state) * score }
   },
-  rolloutPriority,
+  rolloutPriority: showtimePriority,
   formatReason: score => formatReason(
     score,
     '爽局胜率 ' + (score.winProb * 100).toFixed(1) + '%',

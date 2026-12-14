@@ -65,4 +65,11 @@ foreach ($Module in $Modules) {
 }
 # The build header is the commit point for hot reload.
 Publish-BridgeFile $TargetScript $Source
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    & node --input-type=module -e "import { enableBridge } from '../web/astra/server/gameBridge.ts'; await enableBridge(process.argv[1])" $Win64Dir
+    if ($LASTEXITCODE -ne 0) { throw "Bridge configuration failed." }
+} finally {
+    Pop-Location
+}
 Write-Host "Deployed and verified PukeyStateBridge build $Build ($($Modules.Count) modules) at $TargetScript" -ForegroundColor Green

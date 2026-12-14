@@ -76,6 +76,7 @@ test('v23 uses only the current deck, or the newest three visible shelf actors',
     snapshot()
     assert(runtime.drink_reroll_count == 0)
     deck[3] = drink(5, "D")
+    deck[3].DrinkID = 90
     local subsystem = snapshot()
     game.DrinkDeck, game.CurrentTurn = nil, 1
     snapshot()
@@ -84,6 +85,9 @@ test('v23 uses only the current deck, or the newest three visible shelf actors',
     return "[" .. subsystem .. "," .. snapshot() .. "]"
   `))
   assert.deepEqual(subsystem.state.remainingPool, [1, 1, 5])
+  assert.equal(subsystem.choiceMeta.hasBlessingDrink, true)
+  assert.deepEqual(subsystem.state.cups, Array(3).fill({ knownValue: null }))
+  assert.equal(fallback.choiceMeta.hasBlessingDrink, undefined)
   assert.equal(subsystem.choiceMeta.rerolledCount, 1)
   assert.deepEqual(fallback.state.remainingPool, [2, 3, 5])
   assert.equal(fallback.choiceMeta.rerolledCount, 0)

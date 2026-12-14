@@ -81,8 +81,12 @@ async function validGame(dir: string) {
 function updateMods(text: string, enable: boolean) {
   const values = new Map([[mod, enable ? 1 : 0]])
   if (enable) {
-    values.set('CheatManagerEnablerMod', 0)
-    values.set('ConsoleEnablerMod', 0)
+    for (const name of ['CheatManagerEnablerMod', 'ConsoleEnablerMod', 'SplitScreenMod',
+      'LineTraceMod', 'BPModLoaderMod', 'BPML_GenericFunctions', 'Keybinds']) values.set(name, 0)
+    // Additional tools shipped with the UE4SS development build.
+    for (const name of ['KismetDebuggerMod', 'EventViewerMod', 'ConsoleCommandsMod', 'ActorDumperMod', 'jsbLuaProfilerMod']) {
+      if (new RegExp('^\\s*' + name + '\\s*:', 'im').test(text)) values.set(name, 0)
+    }
   }
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
@@ -95,9 +99,102 @@ function updateMods(text: string, enable: boolean) {
       else lines[i] = name + ' : ' + value
       found = true
     }
-    if (!found) lines.unshift(name + ' : ' + value)
+    if (!found) {
+      if (name === 'Keybinds') lines.push(name + ' : ' + value)
+      else lines.unshift(name + ' : ' + value)
+    }
   }
   return lines.join(newline)
+}
+
+const streaming = '[/Script/Engine.StreamingSettings]'
+const asyncKey = 's.AsyncLoadingThreadEnabled'
+const previous = '; MamizouTrick previous setting: '
+const consoles = ['ConsoleEnabled', 'GuiConsoleEnabled', 'GuiConsoleVisible']
+
+// Keep comments, unrelated keys, BOM and line endings. A pre-existing
+// opt-in to async loading must survive an install/uninstall cycle.
+function updateIni(text: string, section: string, enable: boolean) {
+  const newline = text.includes('\r\n') ? '\r\n' : '\n'
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const lines = text.slice(bom.length).split(/\r?\n/)
+  const engine = section === streaming
+  const keys = engine ? [asyncKey] : consoles
+  const missing = new Set(keys)
+  let start = -1
+  let inside = false
+  for (let i = 0; i < lines.length; i++) {
+    const header = lines[i].match(/^\s*(\[[^\]]+\])/)
+    if (header) {
+      inside = header[1].toLowerCase() === section.toLowerCase()
+      if (inside) start = i
+      continue
+    }
+    if (engine && !inside) continue
+    const match = lines[i].match(/^(\s*([\w.]+)\s*=\s*)([^\s;#]+)(.*)$/)
+    if (!match) continue
+    const key = keys.find(k => k.toLowerCase() === match[2].toLowerCase())
+    if (!key) continue
+    missing.delete(key)
+    if (!engine) lines[i] = match[1] + '0' + match[4]
+    else if (enable && !/^false$/i.test(match[3])) {
+      lines.splice(i, 1, previous + lines[i], asyncKey + '=False')
+      i++
+    } else if (!enable && /^false$/i.test(match[3])) {
+      if (lines[i - 1]?.startsWith(previous)) {
+        lines[i - 1] = lines[i - 1].slice(previous.length)
+      }
+      lines.splice(i--, 1)
+    }
+  }
+  if (enable && missing.size) {
+    const entries = [...missing].map(key => key + (engine ? '=False' : ' = 0'))
+    if (start >= 0) lines.splice(start + 1, 0, ...entries)
+    else {
+      if (lines.at(-1) === '') lines.pop()
+      lines.push(section, ...entries, '')
+    }
+  }
+  return bom + lines.join(newline)
+}
+
+async function configureIni(file: string, section: string, enable: boolean) {
+  const exists = await inspect(file)
+  if (!exists && (!enable || section !== streaming)) return
+  const bytes = exists ? await readFile(file) : Buffer.alloc(0)
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8'
+  const text = bytes.toString(encoding)
+  const result = updateIni(text, section, enable)
+  if (result !== text) await publish(file, Buffer.from(result, encoding))
+}
+
+async function configureEngine(enable: boolean) {
+  const { MAMIZOU_GAME_SAVED_DIR, LOCALAPPDATA } = process.env
+  const saved = MAMIZOU_GAME_SAVED_DIR || (LOCALAPPDATA && join(LOCALAPPDATA, game, 'Saved'))
+  if (!saved) throw Error('无法定位游戏 Saved 目录')
+  const dir = join(saved, 'Config/Windows')
+  for (const path of [saved, join(saved, 'Config'), dir]) await inspect(path)
+  if (enable) await mkdir(dir, { recursive: true })
+  await configureIni(join(dir, 'Engine.ini'), streaming, enable)
+}
+
+// Also used by deploy_mod.ps1, which updates Lua without replacing a live runtime.
+export async function enableBridge(bin: string) {
+  const ue = join(bin, 'ue4ss')
+  const config = join(ue, 'Mods/mods.txt')
+  await configureIni(join(ue, 'UE4SS-settings.ini'), '[Debug]', true)
+  await configureEngine(true)
+  const text = await inspect(config) ? await readFile(config, 'utf8') : ''
+  const contents = updateMods(text, true)
+  if (contents !== text) await publish(config, contents)
+  return contents
+}
+
+export function bridgeFileError(error: unknown) {
+  if (error instanceof Error && 'code' in error &&
+    (error.code === 'EPERM' || error.code === 'EBUSY' || error.code === 'EACCES')) {
+    return { code: 'BRIDGE_FILE_LOCKED', error: 'Cannot write bridge files (in use by the game or permission denied). Close the game completely and try again, or run as administrator.' }
+  }
 }
 
 export async function bridge(operation: string, input: unknown, removeDll = false) {
@@ -115,7 +212,7 @@ export async function bridge(operation: string, input: unknown, removeDll = fals
   const config = join(mods, 'mods.txt')
   const dll = join(bin, 'dwmapi.dll')
   for (const item of [ue, mods, config, target, dll]) await inspect(item)
-  let contents = (await inspect(config)) ? await readFile(config, 'utf8') : ''
+  let contents = operation !== 'install' && await inspect(config) ? await readFile(config, 'utf8') : ''
   if (operation === 'install') {
     const source = (await inspect(join(bridgeDir, mod))) ? join(bridgeDir, mod) : bridgeDir
     if (!await complete(source)) throw new Error('未找到桥接脚本，请检查安装包。')
@@ -125,17 +222,19 @@ export async function bridge(operation: string, input: unknown, removeDll = fals
       // Keep existing mod settings and never follow junctions in an existing installation.
       await cp(runtime, bin, { recursive: true, filter: async (src, dest) => {
         if (dest.toLowerCase() === target.toLowerCase()) return false
-        if (dest.toLowerCase() === config.toLowerCase() && await inspect(config)) return false
-        await inspect(src)
-        await inspect(dest)
+        if ([config, join(ue, 'UE4SS-settings.ini')].some(file => dest.toLowerCase() === file.toLowerCase())
+          && await inspect(dest)) return false
+        const sourceInfo = await inspect(src)
+        const destInfo = await inspect(dest)
+        if (sourceInfo?.isFile() && destInfo?.isFile() && sourceInfo.size === destInfo.size) {
+          return !(await readFile(src)).equals(await readFile(dest))
+        }
         return true
       } })
-      if (await inspect(config)) contents = await readFile(config, 'utf8')
     }
     await mkdir(mods, { recursive: true })
     await installScripts(source, target)
-    contents = updateMods(contents, true)
-    await publish(config, contents)
+    contents = await enableBridge(bin)
   } else if (operation === 'uninstall') {
     if (await inspect(mods)) {
       contents = updateMods(contents, false)
@@ -143,6 +242,7 @@ export async function bridge(operation: string, input: unknown, removeDll = fals
       await rm(target, { recursive: true, force: true })
     }
     if (removeDll) await rm(dll, { force: true })
+    await configureEngine(false)
   }
   const hasBridge = !!(await inspect(target))
   const installed = hasBridge && await complete(target) &&
