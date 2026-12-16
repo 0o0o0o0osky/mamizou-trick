@@ -24,7 +24,7 @@ test('v21 tracks manual and automated deck changes before quoting the next click
     end
     local _, meta = snapshot({1,2,3}, 0, 0)
     read_file = function() return '{"enabled":true,"commandId":1,"paceMs":0,"type":"REROLL_DRINKS"}' end
-    poll_route_b_command({}, meta)
+    poll_bridge_command({}, meta)
     assert(runtime.drink_reroll_count == 1)
     snapshot({1,2,3}, 1, 10)
     coin.IsVisible = yes
@@ -99,7 +99,7 @@ test('v21 leaves level-up alone and blocks dispatch across post-match transition
     read_file = function() calls=calls+1; return '{"enabled":true}' end
     local function blocked()
       runtime.pending_cmd = {type="DRINK"}
-      poll_route_b_command({}, {screen="NONE"})
+      poll_bridge_command({}, {screen="NONE"})
       assert(not runtime.pending_cmd and calls==0)
     end
     game.bIsGamePhase = false

@@ -53,7 +53,7 @@ test('retreat owns exactly one title prompt and refuses unrelated dialogs', () =
         now=now+1.5
         if i==3 and scenario=="replaced" then addr=4 end
         if i==3 and scenario=="cancelled" then raw='{"enabled":false}' end
-        poll_route_b_command({},{screen="BEFORE_START"},raw)
+        poll_bridge_command({},{screen="BEFORE_START"},raw)
       end
       assert(not runtime.pending_cmd)
       return opens..","..clicks..","..submits
@@ -72,7 +72,7 @@ test('retreat waits for unlock on every attempt and never extends its deadline',
     StaticFindObject=function() return {K2_SetTimer=function() opens=opens+1 end} end
     local function tick(time, expected)
       now=time
-      poll_route_b_command({},{screen="BEFORE_START"},'{"enabled":true,"commandId":88,"action":{"type":"QUIT_TO_TITLE"}}')
+      poll_bridge_command({},{screen="BEFORE_START"},'{"enabled":true,"commandId":88,"action":{"type":"QUIT_TO_TITLE"}}')
       assert(opens==expected)
     end
     tick(0,0)
@@ -99,10 +99,10 @@ test('a rerollable deck cancels a stale retreat even while waiting for unlock', 
     objects.BCS_InputLockSubsystem=object({IsInputLocked=function() return locked end})
     lists.WB_GameMenu_OpenButton_C={object({})}
     local raw='{"enabled":true,"commandId":88,"action":{"type":"QUIT_TO_TITLE"}}'
-    poll_route_b_command({},{screen="BEFORE_START"},raw)
+    poll_bridge_command({},{screen="BEFORE_START"},raw)
     assert(runtime.pending_cmd)
     locked=false
-    poll_route_b_command({},{screen="DRINK_DECK",canReroll=true,rerollCost=0},raw)
+    poll_bridge_command({},{screen="DRINK_DECK",canReroll=true,rerollCost=0},raw)
     assert(not runtime.pending_cmd and runtime.LAST_EXEC_MSG:find("选择阶段已变更"))
     return "ok"
   `)

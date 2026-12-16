@@ -90,7 +90,7 @@ local function time_coin_stop(widget, raw)
     end
 end
 
-function poll_route_b_command(glasses, choice_meta, raw)
+function poll_bridge_command(glasses, choice_meta, raw)
     if not automation_allowed() then
         runtime.pending_cmd, runtime.coin_attempt, runtime.trick_coin = nil, nil, nil
         runtime.screen_key = nil

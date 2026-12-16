@@ -12,12 +12,20 @@ const loss: GameState = {
   round: 9, candles: 3, coins: 100, turn: 'PLAYER', hand: [], cups: [{ knownValue: 5 }], remainingPool: [],
 }
 
+test('Fam never retreats even when the player must lose on the next drink', () => {
+  const state: GameState = { ...loss, turn: 'GODDESS', cardPhaseEnded: true, cups: [{ knownValue: 5 }, { knownValue: 5 }] }
+  const result = solve(state, { retreatPolicy: 'always' })
+  assert.equal(result.bestAction?.type, 'DRINK')
+  assert.equal(result.retreatReason, undefined)
+  assert.ok(result.rankedActions.every(row => row.action.type !== 'QUIT_TO_TITLE'))
+})
+
 test('retreat is opt-in and exact, independent of offensive strategy', () => {
   for (const mode of ['PUSH_WIN','SHOWTIME','ACHIEVEMENT']) {
     for (const candles of [1, 2, 3]) {
       for (const retreatPolicy of ['off','last_candle','always'] as const) {
         const result = solve({ ...loss, candles }, { mode, retreatPolicy })
-        const quit = retreatPolicy === 'always' || (retreatPolicy === 'last_candle' && candles === 1)
+        const quit = retreatPolicy !== 'off'
         assert.equal(result.bestAction?.type, quit ? 'QUIT_TO_TITLE' : 'DRINK')
         assert.equal(result.rankedActions[0].action, result.bestAction)
         assert.equal(result.rankedActions.some(x => x.action.type === 'QUIT_TO_TITLE'), quit)
@@ -27,11 +35,42 @@ test('retreat is opt-in and exact, independent of offensive strategy', () => {
   const rescue = { ...loss, hand: [{ id: 'ICE_PICK' }] }
   assert.equal(solve(rescue, { retreatPolicy: 'always' }).bestAction?.type, 'PLAY_CARD')
   const hidden = { ...loss, cups: [{ knownValue: null }], remainingPool: [5, 5, 5, 1] }
-  const sampled = solve(hidden, { maxBranches: 1, rollouts: 1, retreatPolicy: 'always' })
+  const sampled = solve(hidden, { maxBranches: 1, rollouts: 1, retreatPolicy: 'last_candle' })
   assert.equal(sampled.rankedActions[0].winProb, 0)
   assert.equal(sampled.bestAction?.type, 'DRINK')
   for (const cups of [[], [{ knownValue: 3 }]]) {
     assert.notEqual(solve({ ...loss, cups }, { retreatPolicy: 'always' }).bestAction?.type, 'QUIT_TO_TITLE')
+  }
+})
+
+const blind: GameState = {
+  ...loss, goddess: { drunkenness: 74, maxDrunkenness: 78 },
+  cups: [{ knownValue: null }, { knownValue: null }], remainingPool: [1, 5],
+}
+
+test('last-life protection distinguishes spare Challenge LP from normal candles', () => {
+  const options = { retreatPolicy: 'last_candle' } as const
+  for (const challengeActive of [true, false]) {
+    const last = { ...blind, challengeActive, candles: challengeActive ? 0 : 1 }
+    const spare = { ...last, candles: last.candles + 1 }
+    const play = solve(spare, options)
+    assert.equal(play.bestAction?.type, 'DRINK')
+    assert.equal(play.rankedActions[0].winProb, 0.5)
+    assert.equal(solve(last, options).bestAction?.type, 'QUIT_TO_TITLE')
+    assert.equal(solve({ ...loss, challengeActive, candles: spare.candles }, options).bestAction?.type, 'QUIT_TO_TITLE')
+    const opening = { ...last, round: 1, player: { ...last.player, drunkenness: 0 } }
+    assert.equal(solve(opening, options).bestAction?.type, 'DRINK')
+  }
+})
+
+test('SL checks the top move even at three candles and allows safe card plays', () => {
+  const options = { retreatPolicy: 'always' } as const
+  assert.equal(solve(blind, options).bestAction?.type, 'QUIT_TO_TITLE')
+  assert.equal(solve(blind, { retreatPolicy: 'off' }).bestAction?.type, 'DRINK')
+  for (const id of ['INSPECT', 'BREAK_CUP']) {
+    const action = solve({ ...blind, hand: [{ id }] }, options).bestAction
+    assert.ok(action?.type === 'PLAY_CARD')
+    assert.equal(action.cardId, id)
   }
 })
 
@@ -53,9 +92,11 @@ test('HTTP defaults to off, preserves opt-in FARM banking and avoids transitions
 
 test('API defaults missing candles to three and scopes suggested rules to their choice screen', async t => {
   const { post } = await start(t)
-  const state = { ...loss, candles: undefined, coins: 999 }
+  const state = { ...blind, candles: undefined, coins: 999 }
   const body = { state, retreatPolicy: 'last_candle' }
   assert.equal((await post('solve', body)).data.result.bestAction.type, 'DRINK')
+  const challenge = { ...body, progress: { challengeActive: true } }
+  assert.equal((await post('solve', challenge)).data.result.bestAction.type, 'QUIT_TO_TITLE')
   const suggested = { ...body, modifiers: ['incoming+2'] }
   const choiceMeta = { screen: 'FAM_RULE', rerollCost: 150 }
   assert.equal((await post('solve', { ...suggested, choiceMeta })).data.famAdvice.decision, 'REROLL_FAM_RULE')

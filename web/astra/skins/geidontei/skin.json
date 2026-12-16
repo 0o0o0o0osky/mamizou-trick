@@ -54,9 +54,6 @@
       "overDrunk": "+10 酩酊",
       "oracleLabel": "读心",
       "oracleTip": "提前读出酒杯度数。",
-      "retreatHints": {
-        "last_candle": "仅剩 1 个残机且胜率为 0% 时问心无愧。"
-      },
       "peeked": "读心",
       "standbyHint": "少女祈祷中...",
       "standbyTitle": "静候入席",
@@ -81,9 +78,6 @@
       "goddessName": "Host",
       "coins": "Koban",
       "candles": "Lives",
-      "retreatHints": {
-        "last_candle": "Return to the title screen only at 0% win chance with one life left."
-      },
       "modeTips": {
         "FARM_COINS": "Collect as much koban as possible."
       },

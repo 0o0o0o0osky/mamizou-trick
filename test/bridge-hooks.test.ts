@@ -164,7 +164,7 @@ test('lazy hooks use frame delta, reject re-entry and recover after an exception
       if count == 1 then error("synthetic failure") end
       return {}, {screen="NONE"}
     end
-    poll_route_b_command = function() commands = commands + 1 end
+    poll_bridge_command = function() commands = commands + 1 end
     _G.IsInGameThread = function() return false end
     frame(1)
     _G.IsInGameThread = yes
@@ -183,7 +183,7 @@ test('modal polling leaves full exports on their independent 250ms schedule', ()
   simulate(setup + `
     local full, fast = 0, 0
     export_live_state = function() full = full + 1 end
-    poll_route_b_command = function(_, meta)
+    poll_bridge_command = function(_, meta)
       assert(meta.screen == "COIN_FLIP")
       fast = fast + 1
     end
@@ -216,7 +216,7 @@ test('hot reload replaces all modules once, keeping runtime and original callbac
     assert(reads == 1 and __PUKEY_VERSION == "new")
     assert(__PUKEY_BRIDGE ~= original and __PUKEY_BRIDGE.runtime == runtime)
     for _, key in ipairs({"read_file","collect_live_hand","get_live_glasses","detect_choice_meta",
-        "export_live_state","play_card","poll_route_b_command","dump_route_b_probe"}) do
+        "export_live_state","play_card","poll_bridge_command","dump_bridge_probe"}) do
       assert(__PUKEY_BRIDGE[key] ~= original[key], key)
     end
     for _, count in pairs(registrations) do assert(count == 1) end

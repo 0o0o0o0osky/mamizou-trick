@@ -1,6 +1,140 @@
-# Ending route benchmark
+# Ending benchmarks
 
-## Dedicated routes for 06 and 11
+## Ending 11 · Challenge 99
+
+### What the installed game does
+
+This audit used the Steam Windows build installed on 2026-12-16 (SHA-256 prefixes `AAE6CB98BA6A8CC1` for Shipping and `00C693216EA657FA` for the Windows container index).
+
+Finish Search at the bar stool (interaction 13) and talk to Fam. The live log shows `CS_Serach_ConfirmFinishSearch` (the spelling in the game) running `BCS_ChobiCommand_WaitChoiceWithHelp`. Its nested `CS_Search_FamTalk_Normal` uses `WB_ChoiseSimple_C`. The latter script references `ChallengeMode`, `ChallengeCanAdvance5`, `ChallengeCanAdvance10` and `BCS_ChobiCommand_AdvanceChallengeRounds`. The title's Challenge button only enters the mode. The paid rows appear in the Search conversation alongside the normal next battle, exploration and mood options.
+
+| Skip / cost | zh-CN | en-US | ja |
+|---|---|---|---|
+| 0 / 0 | 挑战下一轮 | Challenge the Next Round | 次のラウンドに挑む |
+| 5 / 400 | 挑战5轮后的对局（400硬币） | Challenge 5 Rounds Ahead (400 coins) | 5ラウンド先に挑む (400コイン) |
+| 10 / 800 | 挑战10轮后的对局（800硬币） | Challenge 10 Rounds Ahead (800 coins) | 10ラウンド先に挑む (800コイン) |
+
+Captions come from `DA_LocalizeTextData_UI`, keys `SYS_DIALOGUE_99inHELL_CHOICE01` through `03`. The native conditions call `CanAdvanceChallengeRounds(5)` and `(10)`. They require Challenge, the configured price in coins and a destination no later than 99. The command looks up the cost and calls `TryAdvanceChallengeRounds(SkipCount, Cost)`, which checks the price, deducts coins and advances level wins. No early level requirement was found in the game. The live log already showed both paid choices before Lv.20.
+
+**Round arithmetic.** The upcoming battle is `GetCurrentLevelWinCount() + 1`. Skipping five after win 54 plays round 60. Skipping ten after win 88 plays round 99, which still needs a win. In a live round-24 snapshot, level wins were 23, the generic round index was 19, and the save's Challenge battle field was zero. The bridge now exports the level-based round for Challenge.
+
+**Fam's AlcoholMax.** The installed `GetCurrentFamAlcoholMax` reads the round row from `DA_GameLevel_05` and applies the Challenge difficulty multiplier of 1.5. For any round in a band below, add its distance from the first round to the base, multiply by 1.5 and round down. The live battles matched both round 24 (72) and round 25 (73). These numbers describe the starting gauge before temporary effects.
+
+| Rounds | 1–8 | 9–17 | 18–26 | 27–35 | 36–44 | 45–53 | 54–62 | 63–71 | 72–80 | 81–89 | 90–98 | 99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| First base | 6 | 23 | 42 | 62 | 83 | 105 | 128 | 152 | 177 | 203 | 230 | 258 |
+| First AlcoholMax | 9 | 34 | 63 | 93 | 124 | 157 | 192 | 228 | 265 | 304 | 345 | 387 |
+
+### Bridge policy
+
+**In active Challenge, buy only GREED05 among the seven frequency offers.** This leaves all permanent upgrades, DRUNKARD and story priorities intact. The skip selector requires Lv.20 or higher, effective capacity ≥64 and ownership of `SOULS_UNIQUE_GREED03`, `SOULS_UNIQUE_SLOTH03` and `SOULS_UNIQUE_DAREKA03`. With at least two spare LP, try ten at 980+ coins, then five at 580+. With zero or one spare LP, stay on the normal route before R54. From R54, require 400 coins left after payment. At the 999 cap that allows only a five-round jump at 800+.
+
+Each paid row must be present, enabled and accepted by the native eligibility check. Otherwise the bridge chooses the ordinary next battle. Chobi handles payment and advancement. A queued Ending 11 alone cannot spend on a story save. The low-LP rule was evaluated with last-candle retreat enabled. A settled defeat at zero LP still ends a run.
+
+### Challenge drink-frequency experiment
+
+**Candidate D won all three starts and averaged 158.0 minutes to clear.** With the original skip gates, B was the only 3/3 arm and averaged 230.3 minutes. The single-soul filter alone did not improve clears over buying all seven. In this sample the combination of selective buying, late skips and a larger reserve mattered.
+
+The last wins are in seed order 1001, 2001, 3001. Remaining numeric columns are means per start. Spend is cumulative, in coins. Standard requires two spare LP throughout. Late waives that gate from R54 and keeps 180 coins. Reserve uses the new low-LP rule above. All tests retain the level, capacity, core, price and destination checks.
+
+| Tier V | Skip rule | R99 | Last win by seed | Skipped | Spent on V | Attempts | Retreats | Steps | Minutes |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| Baseline · All seven | Standard | 2/3 | 99, 93, 99 | 0.0 | 10033.3 | 331.3 | 231.3 | 7862.0 | 245.0 |
+| A · GREED | Standard | 2/3 | 99, 91, 99 | 0.0 | 1516.7 | 310.7 | 211.3 | 6901.0 | 231.0 |
+| B · GREED + SLOTH | Standard | 3/3 | 99, 99, 99 | 0.0 | 3066.7 | 308.7 | 206.7 | 6688.7 | 230.3 |
+| C · GREED + SLOTH + PRIDE | Standard | 2/3 | 99, 99, 93 | 0.0 | 4350.0 | 293.0 | 193.0 | 6489.3 | 219.4 |
+| None | Standard | 2/3 | 99, 99, 98 | 0.0 | 0.0 | 306.7 | 205.0 | 7035.0 | 228.9 |
+| All seven | Late | 2/3 | 99, 97, 99 | 25.0 | 7016.7 | 218.3 | 142.0 | 4911.0 | 163.7 |
+| GREED | Late | 2/3 | 93, 99, 99 | 35.0 | 850.0 | 161.0 | 94.3 | 3196.3 | 123.1 |
+| GREED + SLOTH | Late | 2/3 | 99, 99, 93 | 35.0 | 1650.0 | 169.7 | 103.0 | 3403.3 | 128.9 |
+| GREED + SLOTH + PRIDE | Late | 1/3 | 98, 86, 99 | 31.7 | 2516.7 | 166.0 | 98.7 | 3391.7 | 126.7 |
+| **D · GREED** | **Reserve** | **3/3** | **99, 99, 99** | **25.0** | **950.0** | **209.7** | **132.7** | **4594.3** | **158.0** |
+| GREED + SLOTH | Reserve | 2/3 | 93, 99, 99 | 21.7 | 2050.0 | 210.7 | 132.3 | 4310.7 | 159.1 |
+
+D first skipped before rounds 61, 66 and 60 and bypassed 25, 20 and 30 battles respectively. Compared with B under Standard it took 99 fewer attempts, 74 fewer retreats and 2,094 fewer steps per clear. Three paired seeds were used to select the rule. They cannot establish a live win probability or a global optimum.
+
+The 33 local run records are in `src/benchmark/challenge99-drinks.jsonl`. Replaying D with the final Lua selector reproduced all three records exactly. Running the local harness without flags selects D. The repository excludes the harness and records from public checkouts.
+
+```powershell
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --policy=all,A,B,C,none
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --policy=all,A,B,C --late
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --policy=A,B --reserve
+node --test src/benchmark/challenge99.test.ts
+```
+
+#### What a Tier V soul buys
+
+The installed `DA_Soul_Common_*05` assets each reference the matching `SOULS_UNIQUE_*04`, cost 50 before modifiers, and set a 2.0 multiplier on one drink in `NextRoundEffect.SpecialDrinkRateBoosts`. The bridge checks the effective price and acquisition eligibility again at the prompt. The Dec 16 UE4SS log shows PRIDE, WRATH and ENVY accepted for 50 each in one Search at 20:21–20:22. This confirms that different series can coexist.
+
+Acquisition appends to `PendingNextRoundSoulIDs`. Battle setup rebuilds the modifiers from that list, then empties it. They cover the next battle, including fresh deals and rerolls. The game multiplies entries by drink ID, starting at 1. Different IDs get independent boosts. Two entries for the same ID would give ×4, though duplicate offers in a single Search were not observed. Skipping ahead does not itself start a battle.
+
+| Default pool | Drink ID → series → skill |
+|---|---|
+| Weak (base alcohol <4) | 50 PRIDE → Heaven & Hell, 60 SLOTH → Bell, 70 LUST → Kiss |
+| Strong (base alcohol ≥4) | 80 WRATH → Break, 90 GREED → Blessing, 100 ENVY → Reset, 110 GLUTTONY → Stimulant |
+
+The local `route_b_probe.log` records the IDs and `DA_MainGameRule` defaults. The installed draw routine groups eligible bottles by strength. With ordinary bottles available and no other modifiers, the ordinary pool weighs `max(60, 100 − 10n)` for n eligible special kinds. Each special weighs `50 × its multiplier`. Divide by the sum of **all** weights in that pool. Fam effects, temporary unlocks and exclusions can change the inputs. These are conditional odds for a draw of the given strength, before later transformations.
+
+| All seven unlocked | Mammon per strong draw | Bell per weak draw |
+|---|---:|---:|
+| No boost | 50/260 = 19.23% | 50/220 = 22.73% |
+| GREED | 100/310 = 32.26% | 50/220 = 22.73% |
+| GREED + SLOTH | 100/310 = 32.26% | 100/270 = 37.04% |
+| GREED + SLOTH + PRIDE | 100/310 = 32.26% | 100/320 = 31.25% |
+| All seven simultaneously | 100/460 = 21.74% | 100/370 = 27.03% |
+
+Thus SLOTH does not dilute Mammon. PRIDE competes with Bell. The last row illustrates the formula. The all-buy benchmark only buys what the bar offers.
+
+#### Paired design and limitations
+
+The local harness uses the same three opening seeds (1001, 2001, 3001), run 0, 0.5noSL, solver budget, XP, shelf values, prices for paid skips, reward proxy and 50-attempt limit as the historical comparison below. Each round has a separate offer stream. Each round, retry, deal and reroll uses the same random coordinates across arms. The drink selector uses two existing random numbers per cup so it never changes the seeded alcohol values. Only inspected prizes reveal their drink IDs to the solver.
+
+- The ranked pool is fully unlocked for combat. The first 16 purchases still represent setup. After setup we assume the IV prerequisites are met and sample four distinct offers uniformly from seven frequencies and four other commons at each post-win Search. We buy affordable allowed frequencies and DRUNKARD (+6 temporary capacity) in priority order. MISER, REJECTION and BLESSED occupy slots but their purchases and effects are excluded for all arms. The offer distribution, setup schedule and available Search actions are assumptions.
+- A skipped destination gets the paid effects. Retreat restores the opening snapshot including those effects. A settled loss consumes them even when a spare LP permits another attempt. No refill is assumed.
+- The strength of each slot comes from the simulated shelf (≥4 for strong). A special awards its matching skill when the player drinks it. Ordinary bottles retain a 45% basic-card proxy. The simulated alcohol values, skill payouts, hand management and four Fam rules remain approximations. The old harness used a 45% chance of a uniform prize from **all ten** skills and never bought a frequency soul. Compare policies within the new table only.
+- A clear requires winning R99. Steps are player decisions. Estimated minutes to stop equal `(40 × attempts + 15 × searches) / 60`. This omits extra shopping and loading time. A shorter failed campaign is not evidence of a faster clear.
+
+### Historical paired runs without drink-frequency purchases
+
+**No 99-round clears in the three paired 0.5noSL seeds.** All six campaigns passed rounds 10 and 30 and reached Lv.20. None qualified for a paid skip. Both arms ended on the same round for each seed and took the same number of decisions, giving **zero observed minutes saved**. The sample is too small to infer a live clear probability.
+
+Counts are per three starts. The last win is the last battle actually won for seeds 1001, 2001 and 3001, in that order. Other columns are averages per start. All runs stopped at the attempt limit, so the elapsed times measure work until stopping. Time per successful clear is unknown.
+
+| Scenario | Skip | R10 / R30 / R99 | Last win by seed | Skipped | Attempts | Settled | Steps | Retreats | Minutes to stop |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|
+| 0.5noSL | Off | 3/3 · 3/3 · 0/3 | 70, 62, 63 | 0.0 | 327.0 | 68.0 | 4679.7 | 259.0 | 234.3 |
+| 0.5noSL | Selective | 3/3 · 3/3 · 0/3 | 70, 62, 63 | 0.0 | 327.0 | 68.0 | 4679.7 | 259.0 | 234.3 |
+| SL | Off | 3/3 · 3/3 · 0/3 | 65, 70, 54 | 0.0 | 283.7 | 63.0 | 4009.7 | 220.7 | 204.9 |
+| SL | Selective | 3/3 · 3/3 · 0/3 | 62, 68, 68 | 15.0 | 248.3 | 54.3 | 3466.7 | 194.0 | 179.1 |
+| 0.5noSL + refill | Off | 3/3 · 3/3 · 0/3 | 53, 54, 54 | 0.0 | 281.0 | 81.3 | 3305.3 | 199.7 | 200.8 |
+| 0.5noSL + refill | Selective | 3/3 · 3/3 · 0/3 | 53, 54, 54 | 0.0 | 281.0 | 81.3 | 3305.3 | 199.7 | 200.8 |
+| Lv.20 checkpoint | Off | — · — · 0/3 | 68, 54, 64 | 0.0 | 152.0 | 11.0 | 2393.0 | 141.0 | 103.6 |
+| Lv.20 checkpoint | Selective | — · — · 0/3 | 54, 54, 54 | 10.0 | 50.0 | 3.0 | 744.7 | 47.0 | 33.6 |
+
+Under SL the first skips came before rounds 51, 50 and 55. The runs skipped 10, 20 and 15 rounds respectively. They used 543 fewer decisions and took 25.7 fewer estimated minutes on average before stopping. The last win fell by three and two rounds on the first two seeds and improved by 14 on the third.
+
+The refill sensitivity also produced no skips. Its final capacities were 57, 57 and 54. To isolate an eligible decision, the checkpoint starts at Search after win 54 with Lv.20, 69 capacity, three spare LP, all core upgrades, 999 coins and three seeded cards. Each paid run spent 800, then exhausted all 50 attempts at round 65 (Fam 231) with no further win. The shorter duration reflects an earlier stop. It provides no evidence of faster clears.
+
+The local run records are in `src/benchmark/challenge99.jsonl`. The checkpoint and refill cases are sensitivity tests and are excluded from the main comparison.
+
+Use the local harness, which the repository excludes from the public checkout. Each command runs one campaign per seed per arm and prints JSON rows.
+
+```powershell
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --legacy
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --legacy --sl
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --legacy --refill
+node src/benchmark/challenge99.ts 1 1001 2001 3001 --legacy --ready
+```
+
+**Method and limits**
+
+- Both arms use the same seeded deals by round and retry, Astra's adaptive PUSH_WIN, depth 2, 8 rollouts and 96 nodes per action. The paid arm runs the actual Lua selector through Fengari. Each jump deducts the full price and advances the next battle without granting any XP, prizes, purchases or victory rewards for bypassed rounds.
+- Both retreat policies back out of proven forced losses. The current 0.5noSL policy also backs out when the chosen action has any immediate death risk at zero spare LP. SL applies that risk check at every LP. A retreat restarts the same battle from opening resources with a new attempt seed. A settled loss spends one spare LP or ends the campaign at zero. Each round has a 50-attempt limit, including retreats. A clear requires winning round 99.
+- Start with 300 coins, three random cards, zero spare LP and capacity 15. Model XP as the player's final nonnegative whole intoxication on settled battles. Use the hard XP column of `DT_PlayerLevelStatus` (Lv.20 at 1,934 XP), adding one spare LP at levels 3, 6 and 10. Capacity is 14 + level + 5 per capacity soul, less persistent losses. After each win assume a single 50-coin offer, alternating seven capacity souls and core upgrades until all 16 purchases are complete. Core ownership gates skips. Combat retains the existing ten-card ranked pool throughout.
+- The card pool, 45% prize frequency, four simulated Fam rules, XP proxy, available offers and payouts are approximations. Use the simulator's round-10 bottle distribution thereafter to avoid extrapolating its early probability curves. Wins pay twice Fam's starting capacity, plus 30 on overkill, and losses cost 50. The refill sensitivity additionally buys one spare LP up to the level limit for 140 after wins if affordable, before buying souls. This is a hypothetical shop purchase from the earlier harness.
+- Attempts include retreats. Steps count player decisions including cards and retreat commands. Time uses 40 seconds per attempt plus 15 per post-win Search, excluding loading, extra menu time and manual intervention. One five-round jump bypasses about 4m35s of first-attempt battles and searches, ten about 9m10s, **if subsequent retries are unchanged**. At 35–45 seconds per attempt those gross ranges are 4m10s–5m and 8m20s–10m. The paired comparisons above include retries.
+
+## Historical benchmarks for 06 and the first ten wins of 11
 
 Run each command with seeds 1001 and 2001. The default budget is depth 3 with 32 rollouts. The challenge policy extends that budget on critical or combo turns.
 

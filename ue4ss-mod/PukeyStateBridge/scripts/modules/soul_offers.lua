@@ -36,6 +36,10 @@ end
 
 function offer_rank(h,prog,soul,nav)
     local id=safe_text(soul,"SoulID")
+    -- Both Search and the final confirmation use this check. A queued ending
+    -- or a late story level alone must leave the story priorities intact.
+    local challenge=prog.IsInChallengeMode and prog:IsInChallengeMode()
+    if challenge and id:match("^SOULS_COMMON_[A-Z]+05$") and id~="SOULS_COMMON_GREED05" then return end
     local target=nav.target
     if (target==9 or target==10) and id:find("_LUST",1,true)
         and h.HasKeyItem and h:HasKeyItem(FName("KEY_GODDESS_FRAGMENT")) then target=nil end
@@ -44,8 +48,7 @@ function offer_rank(h,prog,soul,nav)
     local cost=h:GetEffectiveRequiredCoin(soul)
     local coins=prog:GetCoin()
     if cost<0 or cost>coins then return end
-    local late=(prog.GetCurrentGameLevel and prog:GetCurrentGameLevel()>=4)
-        or (prog.IsInChallengeMode and prog:IsInChallengeMode())
+    local late=challenge or (prog.GetCurrentGameLevel and prog:GetCurrentGameLevel()>=4)
     if id=="SOULS_COMMON_MISER01" then
         -- Double income matters most before the next few purchases, away from the cap.
         rank=coins>=800 and 480 or (not late and coins<300) and 1290 or late and 820 or rank

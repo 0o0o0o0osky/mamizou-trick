@@ -40,12 +40,13 @@ local function read_progress(prog,battle,glasses)
     local game=FindFirstOf("BCS_MainGameSubsystem")
     local used=battle and game and game:IsValid() and game.WasTrickUsedThisRound and game:WasTrickUsedThisRound(9)
     local lust=soul and soul:IsValid() and soul:IsSoulAcquired(FName("SOULS_UNIQUE_LUST01"))
+    local round=challenge_round(prog)
     return string.format([[{"phase":"%s","playerLevel":%d,"gameLevel":%d,"xp":%d,
     "challengeActive":%s,"challengeRound":%d,"lustOwned":%s,"kissPlayed":%s,
     "achievedEndings":%s,"achievedEndingCount":%d,"totalEndings":11,"rabbitMemo":%s,%s,
     "challengeUnlocked":%s,"levelWins":%d,"lp":%d,"iceCount":%d,"lustSoul":%s,"targetEnding":%s,"famInRoom":%s,"oneNightCount":%d,"paintingsSeen":%d,"ownedKeys":[%s],"searchCount":%d,"rabbitSpot":%d,"rabbitFound":%s,"target":%s,"lastExec":%s}]],
         phase,prog:GetPlayerLevel(),prog:GetCurrentGameLevel(),prog:GetTotalXP(),
-        tostring(prog.IsInChallengeMode and prog:IsInChallengeMode() or false),safe_num(prog.SaveData,"ChallengeBattleRound",0),
+        tostring(round~=nil),round or 0,
         tostring(lust or false),tostring(used or false),
         json_int_array(endings),prog:GetAchievedEndingCount(),tostring(prog:HasAcquiredRabbitMemo()),memos(prog,searching),
         tostring(prog:IsChallengeUnlocked()),prog:GetCurrentLevelWinCount(),prog:GetLP(),ice,tostring(prog:HasAcquiredTip(FName("LustSoul"))),

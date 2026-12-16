@@ -1,4 +1,4 @@
-import { $, app, bridgeText, isIdle, retreatLabel, shouldRerollFamRule, api, hasCoinFace, discarding, flipping, notify, t, rewardOverrides, applyModifiers } from './state.js'
+import { $, app, bridgeText, isIdle, isRetreatPaused, retreatLabel, shouldRerollFamRule, api, hasCoinFace, discarding, flipping, notify, t, rewardOverrides, applyModifiers } from './state.js'
 import { drawEndings, drawAutoPlay, drawTurn, appendLog, loadStandby, draw } from './render.js'
 import { drawDecision, clearDecision, describe, percent } from './decisions.js'
 import { drawSettings, syncRetreat } from './settings.js'
@@ -13,9 +13,10 @@ export function currentPaceMs() {
   return Number.isFinite(pace) ? Math.max(300, Math.min(5000, Math.round(pace))) : 1800
 }
 
-function sendAutoPulse() {
+function sendAutoPulse(targetEnding = app.targetEnding) {
+  if (app.retreatPending) return
   lastOutsidePulse = Date.now()
-  api('command', { enabled: true, outOfMatchMode: app.outOfMatchMode, targetEnding: app.targetEnding,
+  api('command', { enabled: true, outOfMatchMode: app.outOfMatchMode, targetEnding,
     mode: app.options.mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
 }
 
@@ -23,8 +24,31 @@ function keepModalAlive() {
   if (app.autoPlay && Date.now() - lastOutsidePulse > 4500) sendAutoPulse()
 }
 
+function pauseAutoPlay() {
+  app.autoPlay = false
+  drawAutoPlay()
+  notify(t('paused'))
+}
+
+function updateRetreat(snapshot) {
+  const pending = app.retreatPending
+  if (!pending) return
+  if (!app.autoPlay || app.outOfMatchMode !== 'all_endings') {
+    app.retreatPending = null
+  } else if (snapshot.outOfMatch?.phase === 'TITLE') {
+    app.retreatPending = null
+    sendAutoPulse(app.targetEnding ?? (pending.challenge ? 11 : undefined))
+  } else if (isRetreatPaused(snapshot.lastExec)) {
+    app.retreatPending = null
+    pauseAutoPlay()
+  } else if (Date.now() - pending.at > 15000) {
+    app.retreatPending = null
+    app.liveVersion = ''
+  }
+}
+
 function dispatchAutoCommand(answer) {
-  if (!app.autoPlay || !answer?.result) return
+  if (!app.autoPlay || app.retreatPending || !answer?.result) return
   // Avoid rapid replacement and confirmation of the same Slate tree in unattended runs.
   const rerolls = app.outOfMatchMode === 'off'
   const useReroll = rerolls && app.liveChoiceMeta?.screen === 'DRINK_DECK'
@@ -32,14 +56,18 @@ function dispatchAutoCommand(answer) {
   const action = rerolls && shouldRerollFamRule(answer) ? { type: 'REROLL_FAM_RULE' }
     : useReroll ? { type: 'REROLL_DRINKS' } : answer.result.bestAction
   if (!action) return
+  // Both fresh solves and watchdog retries must respect the current turn.
+  if (app.state?.turn !== 'PLAYER' && ['QUIT_TO_TITLE', 'DRINK', 'PLAY_CARD'].includes(action.type)) return
   const retreat = action.type === 'QUIT_TO_TITLE'
   if (retreat) {
     if (app.options.retreatPolicy === 'off') return
     const screen = app.liveChoiceMeta?.screen
     if (screen !== 'BEFORE_START' && !(screen === 'NONE' && app.state.cardPhaseEnded)) return
-    app.autoPlay = false
-    drawAutoPlay()
-    notify(t('paused'))
+    if (app.outOfMatchMode === 'all_endings') {
+      app.retreatPending = { at: Date.now(), challenge: !!app.progress?.challengeActive }
+    } else {
+      pauseAutoPlay()
+    }
   }
   lastDispatchAt = Date.now()
   lastDispatchVersion = app.liveVersion
@@ -188,6 +216,7 @@ export async function poll(force = false, silent = false) {
     if (checkUiVersion(snapshot.uiVersion)) return false
     if (enabled !== app.oracle || mode !== app.options.mode) return false
     app.progress = snapshot.connected ? snapshot.outOfMatch : undefined
+    updateRetreat(snapshot)
     syncRetreat()
     drawEndings()
     const exploring = snapshot.connected && (snapshot.phase === 'EXPLORATION_OR_MENU'

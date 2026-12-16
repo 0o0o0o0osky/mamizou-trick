@@ -5,6 +5,36 @@ import { snapshotToGameState } from '../src/bridge/stateWatcher.ts'
 import { solve } from '../src/solver/solver.ts'
 import { simulate } from './bridge-simulator.ts'
 
+test('drinking stays active while Fam chooses, then returns control to the player', () => {
+  const frames = JSON.parse(simulate(`
+    local cups, frames = {}, {}
+    for i = 1, 3 do
+      cups[i] = {actor=object({CanSelect=function() return false end}), data=object({Alcohol=8})}
+    end
+    local function take(screen)
+      table.insert(frames, build_live_state_json(cups, {screen=screen}))
+    end
+    take("BEFORE_START")
+    take("NONE")
+    cups[2].actor.CanSelect = yes
+    take("NONE")
+    table.remove(cups, 2)
+    take("NONE")
+    cups[1].hidden, cups[1].actor.CanSelect = true, yes
+    take("NONE")
+    cups[2].actor.CanSelect = yes
+    take("NONE")
+    game.CurrentTurn = 1
+    cups[2].actor.CanSelect = function() return false end
+    take("NONE")
+    return "[" .. table.concat(frames, ",") .. "]"
+  `))
+  assert.deepEqual(frames.map(({ state }) => [state.turn, state.cardPhaseEnded]), [
+    ['PLAYER', false], ['PLAYER', false], ['PLAYER', true], ['GODDESS', true],
+    ['GODDESS', true], ['PLAYER', true], ['PLAYER', false],
+  ])
+})
+
 test('v23 keeps the showcase and closed glasses dark, and removes only the inspected draw', () => {
   const snapshots = JSON.parse(simulate(`
     local cups = {}
@@ -303,7 +333,7 @@ const coinFixture = `
   lists.WB_CoinFlip_C = {w}
   local function poll(at)
     now = at
-    poll_route_b_command({}, detect_choice_meta(game))
+    poll_bridge_command({}, detect_choice_meta(game))
   end
 `
 
@@ -406,7 +436,7 @@ test('a refreshed DRINK during the skill animation cannot select another glass o
   simulate(coinFixture + `
     runtime.trick_coin = {face="HEAVEN", expires=os.time()+6}
     read_file = function() return '{"enabled":true,"commandId":49,"type":"DRINK","coinFace":"RANDOM"}' end
-    poll_route_b_command({}, {screen="NONE"})
+    poll_bridge_command({}, {screen="NONE"})
     assert(not runtime.pending_cmd and runtime.LAST_COMMAND_ID == "49")
     poll(0)
     assert(clicks==0)

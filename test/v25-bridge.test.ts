@@ -89,6 +89,58 @@ test('all 54 soul IDs have explicit ranks and only the route can elevate situati
   `)
 })
 
+test('Challenge filters only Tier V drinks in both growth and ending navigation', () => {
+  simulate(`
+    progress.IsInChallengeMode=yes
+    local coins=50
+    progress.GetCoin=function() return coins end
+    local h=object({CanAcquireSoul=yes,GetEffectiveRequiredCoin=function() return 50 end})
+    for _,nav in ipairs({{mode="growth"},{mode="all_endings",target=11}}) do
+      local function rank(id)
+        return offer_rank(h,progress,object({SoulID="SOULS_"..id,bIsEnabled=true}),nav)
+      end
+      for _,name in ipairs({"GREED","SLOTH","PRIDE","GLUTTONY","WRATH","LUST","ENVY"}) do
+        local expected=name=="GREED"
+        local score,cost=rank("COMMON_"..name.."05")
+        assert((score~=nil)==expected and (not expected or cost==50),name)
+        assert(rank("UNIQUE_"..name.."04"),name)
+      end
+      assert(rank("COMMON_DRUNKARD01") and rank("UNIQUE_DAREKA03") and rank("UNIQUE_HOPE01"))
+      coins=49
+      assert(not rank("COMMON_GREED05"))
+      coins=50
+    end
+    return "ok"
+  `)
+})
+
+test('late story saves keep all drink offers even when Ending 11 is queued', () => {
+  simulate(`
+    progress.GetCurrentGameLevel=function() return 5 end
+    progress.IsInChallengeMode=function() return false end
+    progress.GetCoin=function() return 50 end
+    FName=function(id) return id end
+    local fragment=false
+    local h=object({CanAcquireSoul=yes,GetEffectiveRequiredCoin=function() return 50 end,
+      HasKeyItem=function(_,id) return fragment and id=="KEY_GODDESS_FRAGMENT" end})
+    local function rank(name,target)
+      return offer_rank(h,progress,object({SoulID="SOULS_COMMON_"..name.."05",bIsEnabled=true}),
+        {mode="all_endings",target=target})
+    end
+    for _,name in ipairs({"GREED","SLOTH","PRIDE","GLUTTONY","WRATH","LUST","ENVY"}) do
+      assert(rank(name,11),name)
+    end
+    assert(rank("ENVY",6)>rank("GREED",6))
+    for _,target in ipairs({9,10}) do
+      fragment=false
+      assert(rank("LUST",target)>rank("GREED",target))
+      fragment=true
+      assert(rank("LUST",target)==rank("LUST",11))
+    end
+    return "ok"
+  `)
+})
+
 test('offers shift from income to capacity and rerolls, and stop chasing Kiss after the fragment', () => {
   simulate(`
     local cash,level,fragment,challenge=150,1,false,false
@@ -167,6 +219,8 @@ test('progress reads native returned parameter arrays without leaking objects', 
     progress.HasAcquiredRabbitMemo,progress.GetAchievedEndingCount=yes,one
     progress.HasReadTip=function(_,id) return id=="Memo030" end
     progress.IsChallengeUnlocked,progress.GetCurrentLevelWinCount,progress.GetLP,progress.HasAcquiredTip=yes,one,one,yes
+    progress.IsInChallengeMode=yes
+    progress.SaveData=object({ChallengeBattleRound=0,SeenPaintingIDs={}})
     progress.GetAchievedEndingIDs=function() return params({3}) end
     objects.BCS_SoulSubsystem=object({IsSoulAcquired=yes,GetOwnedKeyItems=function()
       return params({object({KeyItemID="KEY_GOLD"})})
@@ -177,6 +231,8 @@ test('progress reads native returned parameter arrays without leaking objects', 
   assert.deepEqual(p.ownedKeys, ['KEY_GOLD'])
   assert.equal(p.iceCount, 3)
   assert.equal(p.challengeUnlocked, true)
+  assert.equal(p.challengeActive, true)
+  assert.equal(p.challengeRound, 2)
   assert.equal(p.rabbitMemo, true)
   assert.ok(p.acquiredMemos.includes('Memo030'))
   assert.deepEqual(p.readMemos, ['Memo030'])
@@ -419,6 +475,53 @@ test('a visited mirror offers keys and affordable guarded purchases while respec
   `)
 })
 
+test('the Search stool dispatches only one enabled Challenge button, leaving all payment to Chobi', () => {
+  simulate(`
+    FName=function(id) return id end
+    local now,level,clicks=0,19,{}
+    local function no() return false end
+    os.clock=function() return now end
+    game.bIsGamePhase=false
+    is_pause_or_setting_open=no
+    progress.IsLoading,progress.IsSaving=no,no
+    progress.IsInChallengeMode=yes
+    progress.GetCurrentLevelWinCount=function() return 54 end
+    progress.GetPlayerLevel=function() return level end
+    progress.GetLP=function() return 2 end
+    progress.GetAlcoholMax=function() return 69 end
+    progress.GetCoin=function() return 999 end
+    progress.CanAdvanceChallengeRounds=yes
+    objects.BCS_SoulSubsystem=object({IsSoulAcquired=yes})
+    local buttons={}
+    for i,label in ipairs({"挑战下一轮","挑战5轮后的对局（400硬币）","挑战10轮后的对局（800硬币）","继续探索"}) do
+      buttons[i]=object({ComponentText=label,NavButton=object({})})
+    end
+    function buttons:ForEach(fn) for i,b in ipairs(self) do fn(i,{get=function() return b end}) end end
+    local addr=1
+    lists.WB_ChoiseSimple_C={object({ChoiceButtons=buttons,GetAddress=function() return addr end,IsMenuInputLocked=no})}
+    defer_ui=function(b,event)
+      if event=="OnButtonClicked" then table.insert(clicks,b) end
+      return true
+    end
+    local function poll()
+      for i=1,4 do
+        now=now+1
+        assert(outside_poll('{"commandId":22,"enabled":true,"outOfMatchMode":"all_endings","targetEnding":11}',{}))
+      end
+    end
+    poll()
+    assert(#clicks==1 and clicks[1]==buttons[1])
+    level,addr=20,2
+    poll()
+    assert(#clicks==2 and clicks[2]==buttons[3])
+    addr=3
+    buttons[3].NavButton.GetIsEnabled=no
+    poll()
+    assert(#clicks==3 and clicks[3]==buttons[2])
+    return "ok"
+  `)
+})
+
 test('the transient final choice uses drink IDs, independent of actor order or asset path', () => {
   simulate(`
     local function cup(id)
@@ -497,10 +600,15 @@ test('boot accepts late autopilot on the game thread and saved titles never sele
     progress.IsChallengeUnlocked=yes
     poll()
     assert(#events==3 and events[3]:find("Button_Challenge_K2Node_ComponentBoundEvent_4_"))
+    -- Growth has no ending target, so only the active save can select Challenge.
+    cmd='{"commandId":13,"enabled":true,"outOfMatchMode":"growth"}'
+    progress.IsInChallengeMode=yes
+    poll()
+    assert(#events==4 and events[4]:find("Button_Challenge_K2Node_ComponentBoundEvent_4_"))
     progress.IsChallengeUnlocked=no
     progress.DoesSaveDataExist=function() return nil end
     poll()
-    assert(#events==3)
+    assert(#events==4)
     return "ok"
   `)
 })

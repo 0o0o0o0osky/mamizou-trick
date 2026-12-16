@@ -16,7 +16,7 @@ save-backups/
 
 # Local research and private play only
 /docs/OUT_OF_MATCH_EXPLORATION.md
-/docs/ROUTE_B_DISCARD.md
+/docs/BRIDGE_DISCARD.md
 /src/benchmark/
 /tests/benchmark.test.ts
 /web/astra/skins/hell-bar/

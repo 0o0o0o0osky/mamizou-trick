@@ -4,7 +4,7 @@ local MOD_NAME = "[PukeyStateBridge]"
 local BRIDGE_DIR = os.getenv("LOCALAPPDATA") .. "\\PUKEY_GODDESS_SHOT_TRICK\\Saved\\PukeyBridge"
 STATE_FILE = BRIDGE_DIR .. "\\state.json"
 COMMAND_FILE = BRIDGE_DIR .. "\\command.json"
-PROBE_FILE = BRIDGE_DIR .. "\\route_b_probe.log"
+PROBE_FILE = BRIDGE_DIR .. "\\bridge_probe.log"
 
 runtime = _G.__PUKEY_RUNTIME or {
     ORACLE_MODE = false, LAST_COMMAND_ID = "", LAST_EXEC_MSG = "待命：等待托管指令",

@@ -75,6 +75,87 @@ test.describe('desktop autopilot', () => {
   })
   test.after(() => browser.close())
 
+  async function retreat(t: TestContext, mode = 'all_endings') {
+    const pilot = await autopilot(t, browser)
+    const { page, commands, nextCommand } = pilot
+    await page.evaluate(async ([path, mode]) => {
+      const { app } = await import(path)
+      app.outOfMatchMode = mode
+      app.progress = { challengeActive: true }
+      app.standby = false
+      app.options.retreatPolicy = 'always'
+      app.liveChoiceMeta = { screen: 'BEFORE_START' }
+      app.lastAnswer = { result: { bestAction: { type: 'QUIT_TO_TITLE' } } }
+    }, ['/modules/state.js', mode])
+    const sent = nextCommand()
+    await page.dispatchEvent('#autoPlay', 'click')
+    await sent
+    assert.equal(commands[0].action.type, 'QUIT_TO_TITLE')
+    assert.equal(commands[0].outOfMatchMode, 'off')
+    assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), String(mode === 'all_endings'))
+    return pilot
+  }
+
+  test('auto-clear waits through retreat confirmation and immediately resumes Challenge at title', async t => {
+    const { page, commands, write, pollAfter, nextCommand } = await retreat(t)
+    write({ phase: 'EXPLORATION_OR_MENU' })
+    await pollAfter(6000)
+    assert.equal(commands.length, 1)
+    write({ outOfMatch: { phase: 'TITLE' } })
+    const resumed = nextCommand()
+    await pollAfter(1)
+    await resumed
+    assert.equal(commands.length, 2)
+    assert.equal(commands[1].enabled, true)
+    assert.equal(commands[1].outOfMatchMode, 'all_endings')
+    assert.equal(commands[1].targetEnding, 11)
+    assert.equal(commands[1].action, null)
+    assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), 'true')
+  })
+
+  test('retreat with outside actions off pauses autoplay', async t => {
+    await retreat(t, 'off')
+  })
+
+  test('retreat blocks moves until the safety timeout', async t => {
+    const { page, commands, write, pollAfter, nextCommand } = await retreat(t)
+    const sendMove = () => page.evaluate(async ([state, pilot]) => {
+      const { app } = await import(state)
+      app.lastAnswer = { result: { bestAction: { type: 'DRINK', cupIndex: 0 } } }
+      ;(await import(pilot)).sendCurrentAutoCommand()
+    }, ['/modules/state.js', '/modules/autopilot.js'])
+    write(match)
+    await pollAfter(15000)
+    await sendMove()
+    assert.equal(commands.length, 1)
+    await pollAfter(1)
+    const sent = nextCommand()
+    await sendMove()
+    await sent
+    assert.equal(commands.length, 2)
+    assert.equal(commands[1].action.type, 'DRINK')
+  })
+
+  test('manual stop cancels the pending Challenge resume', async t => {
+    const { page, commands, write, pollAfter, nextCommand } = await retreat(t)
+    const stopped = nextCommand()
+    await page.dispatchEvent('#autoPlay', 'click')
+    await stopped
+    assert.equal(commands[1].enabled, false)
+    write({ outOfMatch: { phase: 'TITLE' } })
+    await pollAfter(6000)
+    assert.equal(commands.length, 2)
+    assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), 'false')
+  })
+
+  test('a paused retreat stops auto-clear before it can navigate', async t => {
+    const { page, commands, write, pollAfter } = await retreat(t)
+    write({ phase: 'EXPLORATION_OR_MENU', lastExec: '撤退已暂停：超时，请手动检查菜单' })
+    await pollAfter(6000)
+    assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), 'false')
+    assert.equal(commands.length, 1)
+  })
+
   test('retries an unchanged decision with a fresh ID, but never retries retreat', async t => {
     const { page, write, pollAfter, commands, nextCommand } = await autopilot(t, browser)
     let solves = 0
@@ -107,6 +188,28 @@ test.describe('desktop autopilot', () => {
     await pollAfter(1)
     assert.equal(commands.length, 2)
     assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), 'true')
+  })
+
+  test('stale player actions during Fam’s drink only send a heartbeat', async t => {
+    const { page, commands, nextCommand } = await autopilot(t, browser)
+    for (const type of ['QUIT_TO_TITLE', 'DRINK', 'PLAY_CARD']) {
+      const pulse = nextCommand()
+      const armed = await page.evaluate(async ([state, pilot, type]) => {
+        const { app } = await import(state)
+        const { sendCurrentAutoCommand } = await import(pilot)
+        app.autoPlay = true
+        app.standby = false
+        app.options.retreatPolicy = 'always'
+        app.state = { ...app.state, turn: 'GODDESS', cardPhaseEnded: true }
+        app.liveChoiceMeta = { screen: 'NONE' }
+        app.lastAnswer = { result: { bestAction: { type } } }
+        sendCurrentAutoCommand()
+        return app.autoPlay && !app.retreatPending
+      }, ['/modules/state.js', '/modules/autopilot.js', type])
+      await pulse
+      assert.equal(armed, true)
+      assert.equal(commands.at(-1).action, null)
+    }
   })
 
   test('a stale retreat cannot pause autoplay or bypass a free or affordable deck reroll', async t => {

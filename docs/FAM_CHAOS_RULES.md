@@ -43,7 +43,7 @@ This audit covers the Windows build installed on 15–16 December 2026. The 18 e
 
 ## Evidence and verification
 
-The installed game’s `DA_MainGameRule`, individual `DA_FamSkillItem_*` references, ability defaults and `DA_LocalizeTextData_FamRule` keys `SYS_01RUL_nn_00/01` establish the IDs, bilingual names and text. The localized text was cross-checked against the game’s drink preview, selected-glass retrieval, Astaquila activation, coin calculation and per-drink status handling. The older `route_b_probe.log` enumerated only loaded objects and showed only ID 11. The bridge index also lists unused assets and abilities.
+The installed game’s `DA_MainGameRule`, individual `DA_FamSkillItem_*` references, ability defaults and `DA_LocalizeTextData_FamRule` keys `SYS_01RUL_nn_00/01` establish the IDs, bilingual names and text. The localized text was cross-checked against the game’s drink preview, selected-glass retrieval, Astaquila activation, coin calculation and per-drink status handling. The older `bridge_probe.log` enumerated only loaded objects and showed only ID 11. The bridge index also lists unused assets and abilities.
 
 A single read-only live diagnostic recorded 18 deck entries, active 13 + 2, spend multiplier 3, reset distance 6, capacity loss 10 and the native restriction fields. A later live `BEFORE_START` snapshot had active 14 + 19, price 100 and a hidden pool of [1, 1, 5]. The watcher and Astra resolved the same modifiers. The audit did not force rule draws or change gameplay. The remaining combinations are covered by asset inspection and targeted simulation, not a live replay of every rule.
 

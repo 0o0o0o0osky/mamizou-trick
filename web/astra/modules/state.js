@@ -46,6 +46,7 @@ export function skinName(skin) {
 }
 
 export const isIdle = text => text.startsWith(defaults.idlePrefix)
+export const isRetreatPaused = text => text?.includes(defaults.bridgeMessages.pause)
 
 // The Lua bridge and older servers send Chinese prose, sometimes with a timestamp.
 const bridgePhrases = ['bridgeMessages', 'cardNames'].flatMap(group =>

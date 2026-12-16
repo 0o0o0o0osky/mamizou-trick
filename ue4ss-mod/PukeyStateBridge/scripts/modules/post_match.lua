@@ -102,7 +102,7 @@ end
 
 local function title(w,prog,target)
     if not ready(w) or w:IsMenuInputLocked() then return end
-    local challenge=target==11 and prog:IsChallengeUnlocked()
+    local challenge=prog:IsChallengeUnlocked() and (target==11 or (prog.IsInChallengeMode and prog:IsInChallengeMode()))
     local button=challenge and "Button_Challenge" or "Button_Continue"
     local ix=challenge and 4 or 6
     if not challenge then
@@ -119,21 +119,26 @@ local function title(w,prog,target)
     end
 end
 
-local function choose(w,target,soul)
+local function choose(w,target,soul,prog)
     if not ready(w) or w:IsMenuInputLocked() then return end
     local labels={}
     w.ChoiceButtons:ForEach(function(i,e) labels[i]=safe_text(e:get(),"ComponentText") end)
     if #labels==0 or labels[1]=="" then return end
-    local ice=0
-    for i=1,3 do if soul:IsSoulAcquired(FName("SOULS_UNIQUE_ICE0"..i)) then ice=ice+1 end end
-    local ix=story_index(labels,target,ice,soul:HasKeyItem(FName("KEY_GODDESS_FRAGMENT")))
-    -- Some localizations use the same caption for answers one and three.
-    if runtime.room_choice and #labels==3 and visit_room(target,ice) then
-        ix=3
+    local function enabled(i)
+        local button=w.ChoiceButtons[i]
+        return ready(button) and ready(button.NavButton)
+    end
+    local ix=challenge_choice(labels,prog,soul,enabled)
+    if ix==nil then
+        local ice=0
+        for i=1,3 do if soul:IsSoulAcquired(FName("SOULS_UNIQUE_ICE0"..i)) then ice=ice+1 end end
+        ix=story_index(labels,target,ice,soul:HasKeyItem(FName("KEY_GODDESS_FRAGMENT")))
+        -- Some localizations use the same caption for answers one and three.
+        if runtime.room_choice and #labels==3 and visit_room(target,ice) then ix=3 end
     end
     if not ix then return end
     local b=w.ChoiceButtons[ix]
-    if ready(b) and ready(b.NavButton) and stable("story"..address(w)..table.concat(labels),0.45) then
+    if enabled(ix) and stable("story"..address(w)..table.concat(labels),0.45) then
         log_msg("Choices "..table.concat(labels," / "))
         defer_ui(b,"OnButtonHovered")
         defer_ui(b,"OnButtonPressed",0.08)
@@ -188,7 +193,7 @@ local function modal(prog,soul,search,target)
         return true
     end
     local list=visible("WB_ChoiseSimple_C") or visible("BCS_ChoiceListWidget")
-    if list then choose(list,target,soul) return true end
+    if list then choose(list,target,soul,prog) return true end
     local w=visible("WB_Title_C")
     if w then title(w,prog,target) return true end
     local ending=visible("WB_Ending_C") or visible("WB_Credits_C")

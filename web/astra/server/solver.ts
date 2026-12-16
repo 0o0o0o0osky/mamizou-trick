@@ -62,7 +62,8 @@ function prepare(request: SolveRequest): GameState {
     if (cardThresholds) ids.add('card-thresholds')
     else ids.delete('card-thresholds')
   }
-  const result = { ...state, candles: state.candles ?? request.progress?.lp ?? 3, ...(suggested.size ? { famRules: [...suggested] } : {}),
+  const candles = state.candles ?? request.progress?.lp ?? (state.challengeActive || challengeMode(request) ? 0 : 3)
+  const result = { ...state, candles, ...(suggested.size ? { famRules: [...suggested] } : {}),
     hand: prepareHand(state.hand, request.choiceMeta?.screen), ...prepareCups(state, oracle), modifiers: resolveModifiers(prepareFam(state, [...ids])) }
   Reflect.deleteProperty(result, 'oracle')
   return result

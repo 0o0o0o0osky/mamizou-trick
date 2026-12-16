@@ -40,6 +40,7 @@ $('autoPlay').onclick = () => {
     notify(t('started'))
     sendCurrentAutoCommand()
   } else {
+    app.retreatPending = null
     api('command', { enabled: false, mode: app.options.mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
     appendLog('exec', 'execTag', 'stoppedLog')
     notify(t('stopped'))

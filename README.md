@@ -11,7 +11,8 @@ A Windows companion for **PUKEY GODDESS SHOT TRICK** on Steam. Compare your odds
 3. Launch the game from Steam and enter a match. The right panel shows the recommended move alongside your other options.
 4. Click **▶ Auto Play** in the top bar to let the assistant play. Click **■ Stop** to take back control.
 
-If the game freezes during transitions, add `-NoAsyncLoadingThread` to Steam Launch Options to help prevent UE5 async loading hangs.
+> To prevent UE5.8 async-loading freezes with UE4SS, click **Launch Game (Anti-Freeze)** in the app’s **Settings**.
+> Or add `-NoAsyncLoadingThread` once in Steam → Properties → Launch Options.
 
 ## During and between matches
 

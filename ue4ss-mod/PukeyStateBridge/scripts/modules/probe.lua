@@ -94,7 +94,7 @@ function probe_fam_rules(lines, game)
     for _,s in ipairs(opened) do add(s) end
 end
 
-function dump_route_b_probe()
+function dump_bridge_probe()
     local lines = {"=== PukeyStateBridge 后台直连托管 probe (v26) ===", os.date(), ""}
     local seen = {}
     local function section(title, fn)

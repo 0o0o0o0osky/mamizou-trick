@@ -17,8 +17,8 @@
   },
   "retreatHints": {
     "off": "Finish every match without returning to the title screen.",
-    "last_candle": "Return to the title screen only at 0% win chance with one candle left.",
-    "always": "Return to the title screen on a certain loss or when you reach the coin target."
+    "last_candle": "Retreat on a certain loss, or on your last life if the next move could make you bust.",
+    "always": "Retreat on a certain loss or whenever the next move could make you bust."
   },
   "loading": "Calculating…",
   "playerName": "Player",
@@ -88,7 +88,11 @@
   "enabled": "Enabled",
   "disabled": "Disabled",
   "bridgeLocked": "Cannot write bridge files (in use by the game or permission denied). Close the game completely and try again, or run as administrator.",
-  "bridgeHint": "Close the game before installing or removing the bridge. If transitions freeze, add -NoAsyncLoadingThread to Steam Launch Options to help prevent UE5 async loading hangs.",
+  "launchGame": "Launch Game (Anti-Freeze)",
+  "launchGameHint": "Launch via Steam with -NoAsyncLoadingThread to prevent UE5 async-loading freezes",
+  "launchGameSent": "Sent anti-freeze launch command to Steam",
+  "launchGameFailed": "Launch failed. Check that Steam is installed.",
+  "bridgeHint": "Close the game before installing or removing the bridge. Launch Game (Anti-Freeze) adds -NoAsyncLoadingThread automatically.",
   "failed": "Operation failed",
   "confirmRestore": "Replace your saves with the latest backup? Close the game or return to the title screen first to prevent overwrites.",
   "saving": "Working…",

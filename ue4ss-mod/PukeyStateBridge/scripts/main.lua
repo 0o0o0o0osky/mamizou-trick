@@ -36,7 +36,7 @@ local function diagnostics(raw)
     local action = raw:match('"diagnostic"%s*:%s*"([A-Z_]+)"')
     if not action then return end
     runtime.diagnostic_id = id
-    if action == "PROBE" then bridge.dump_route_b_probe() end
+    if action == "PROBE" then bridge.dump_bridge_probe() end
     if action == "TOGGLE_ORACLE" then runtime.ORACLE_MODE = not runtime.ORACLE_MODE end
     return action == "EXPORT" or action == "TOGGLE_ORACLE"
 end
@@ -71,7 +71,7 @@ local function game_tick(path, delta)
         local raw = bridge.read_file(bridge.COMMAND_FILE) or ""
         local glasses, meta = bridge.export_live_state(diagnostics(raw) or false)
         if glasses then
-            if not bridge.outside_poll(raw,glasses) then bridge.poll_route_b_command(glasses, meta, raw) end
+            if not bridge.outside_poll(raw,glasses) then bridge.poll_bridge_command(glasses, meta, raw) end
         elseif bridge.outside_settings(raw) then
             -- Boot may precede the subsystems needed to export state.
             bridge.boot_poll()
@@ -82,7 +82,7 @@ local function game_tick(path, delta)
         local coin = not result and bridge.visible_widget("WB_CoinFlip_C", true)
         if result or coin then
             reports = reports + 1
-            bridge.poll_route_b_command({}, {screen = result and "COIN_RESULT" or "COIN_FLIP", widget = coin})
+            bridge.poll_bridge_command({}, {screen = result and "COIN_RESULT" or "COIN_FLIP", widget = coin})
         else
             bridge.runtime.coin_attempt = nil
         end

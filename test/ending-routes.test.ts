@@ -81,7 +81,7 @@ test('11 and active Challenge use adaptive push and last-candle protection only 
       progress: { lp: 1, challengeActive: true } }).result.retreatReason, 'last_candle')
     assert.equal(solveRequest({ ...request, retreatPolicy: 'off' }).result.bestAction?.type, 'DRINK')
     assert.equal(solveRequest({ ...request, options: { ...options, retreatPolicy: 'off' } }).result.bestAction?.type, 'DRINK')
-    assert.equal(solveRequest({ ...request, state: { ...state, candles: 2 } }).result.bestAction?.type, 'DRINK')
+    assert.equal(solveRequest({ ...request, state: { ...state, candles: 2 } }).result.bestAction?.type, 'QUIT_TO_TITLE')
     assert.equal(solveRequest({ ...request, choiceMeta: { screen: 'DISCARD' } }).result.bestAction?.type, 'DRINK')
   }
   assert.equal(solveRequest({ state }).result.bestAction?.type, 'DRINK')
@@ -92,6 +92,70 @@ test('Challenge activates burst on a high-capacity opponent even with comparable
     goddess: { drunkenness: 3, maxDrunkenness: 75 }, modifiers: [] }
   assert.equal(burstFight(state), false)
   assert.equal(burstFight(solveRequest({ state, progress: { challengeActive: true }, options }).state), true)
+})
+
+test('Challenge skips require developed souls, spare LP, reserve and room for a real final battle', () => {
+  simulate(`
+    FName=function(id) return id end
+    local active,level,lp,capacity,coins,wins=true,20,2,64,999,23
+    local missing,blocked
+    local soul=object({IsSoulAcquired=function(_,id) return id~=missing end})
+    progress.IsInChallengeMode=function() return active end
+    progress.GetCurrentLevelWinCount=function() return wins end
+    progress.GetPlayerLevel=function() return level end
+    progress.GetLP=function() return lp end
+    progress.GetAlcoholMax=function() return capacity end
+    progress.GetCoin=function() return coins end
+    progress.CanAdvanceChallengeRounds=function(_,n) return n~=blocked end
+    local labels={"Challenge 10 Rounds Ahead (800 coins)","Continue Exploring",
+      "Challenge the Next Round","Challenge 5 Rounds Ahead (400 coins)"}
+    local function pick() return challenge_choice(labels,progress,soul,yes) end
+    assert(challenge_round(progress)==24 and pick()==1)
+    for n=1,19 do level=n assert(pick()==3) end
+    level=20
+    active=false assert(pick()==3 and not challenge_round(progress))
+    active=true
+    for n=0,1 do lp=n assert(pick()==3) end
+      for n=0,1 do
+        lp=n
+        wins=52 coins=999 assert(pick()==3)
+        wins=53 coins=799 assert(pick()==3)
+        coins=800 assert(pick()==4)
+        coins=999 assert(pick()==4)
+        blocked=5 assert(pick()==3)
+        blocked=nil
+        capacity=63 assert(pick()==3)
+        capacity=64
+        wins=93 assert(pick()==4)
+        wins=94 assert(pick()==3)
+      end
+      wins=23
+    lp=2
+    capacity=63 assert(pick()==3)
+    capacity=64
+    for _,id in ipairs({"GREED03","SLOTH03","DAREKA03"}) do
+      missing="SOULS_UNIQUE_"..id assert(pick()==3)
+    end
+    missing=nil
+    coins=579 assert(pick()==3)
+    coins=580 assert(pick()==4)
+    coins=979 assert(pick()==4)
+    coins=980 assert(pick()==1)
+    blocked=10 assert(pick()==4)
+    blocked=nil
+    wins=88 assert(pick()==1)
+    wins=89 assert(pick()==4)
+    wins=93 assert(pick()==4)
+    wins=94 assert(pick()==3)
+    wins=98 assert(pick()==3)
+    wins=23
+    assert(challenge_choice({"次のラウンドに挑む","5ラウンド先に挑む (400コイン)"},progress,soul,yes)==2)
+    assert(challenge_choice({"次のラウンドに挑む","10ラウンド先に挑む (800コイン)"},progress,soul,yes)==2)
+    assert(challenge_choice({labels[1]},progress,soul,yes)==false)
+    assert(challenge_choice({labels[3],"Challenge 5 Rounds Ahead (500 coins)"},progress,soul,yes)==1)
+    assert(challenge_choice({"Continue","New Game"},progress,soul,yes)==nil)
+    return "ok"
+  `)
 })
 
 test('the documented challenge finale releases the inactive table to post-match routing', () => {

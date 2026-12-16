@@ -17,8 +17,8 @@
   },
   "retreatHints": {
     "off": "正常打完每场对局，不退回标题。",
-    "last_candle": "仅剩 1 根蜡烛且胜率为 0% 时问心无愧。",
-    "always": "任意轮次必败（或刷币止盈）时退回标题。"
+    "last_candle": "必败时撤退，最后一条命时下一步可能暴毙也撤退。",
+    "always": "必败或下一步可能暴毙时撤退。"
   },
   "loading": "推演中...",
   "playerName": "玩家",
@@ -88,7 +88,11 @@
   "enabled": "已启用",
   "disabled": "未启用",
   "bridgeLocked": "无法写入桥接文件（可能正被游戏占用或权限不足）。请先完全关闭游戏后再试；如仍失败请以管理员身份运行。",
-  "bridgeHint": "请在游戏关闭后安装或卸载桥接。如果切换场景时卡死，可在 Steam「启动选项」中添加 -NoAsyncLoadingThread，防止 UE5 异步加载卡住。",
+  "launchGame": "防卡死启动游戏",
+  "launchGameHint": "通过 Steam 带 -NoAsyncLoadingThread 启动游戏，避免 UE5 异步加载卡死",
+  "launchGameSent": "已通过 Steam 发送防卡死启动指令",
+  "launchGameFailed": "启动失败，请确认已安装 Steam。",
+  "bridgeHint": "请在游戏关闭后安装或卸载桥接。「防卡死启动游戏」会自动添加 -NoAsyncLoadingThread。",
   "failed": "操作失败",
   "confirmRestore": "将用最新备份覆盖对应存档。请先关闭游戏或返回标题画面，以免游戏写回覆盖。确定还原？",
   "saving": "处理中…",

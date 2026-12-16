@@ -23,6 +23,56 @@ function visit_room(target,ice)
     return target==2 or target==3 or (target==4 and ice==3) or target==7 or target==9 or target==10
 end
 
+-- CS_Search_FamTalk_Normal, SYS_DIALOGUE_99inHELL_CHOICE01..03.
+-- Only the game script should charge the price and advance the counter.
+local challenge_labels={
+    ["挑战下一轮"]=0, ["Challenge the Next Round"]=0, ["次のラウンドに挑む"]=0,
+    ["挑战5轮后的对局（400硬币）"]=5, ["Challenge 5 Rounds Ahead (400 coins)"]=5,
+    ["5ラウンド先に挑む (400コイン)"]=5,
+    ["挑战10轮后的对局（800硬币）"]=10, ["Challenge 10 Rounds Ahead (800 coins)"]=10,
+    ["10ラウンド先に挑む (800コイン)"]=10,
+}
+
+function challenge_round(prog)
+    if valid(prog) and prog.IsInChallengeMode and prog:IsInChallengeMode() then
+        return prog:GetCurrentLevelWinCount()+1
+    end
+end
+
+function challenge_choice(labels,prog,soul,enabled)
+    local buttons={}
+    for i,label in ipairs(labels) do
+        local count=challenge_labels[label]
+        if count then buttons[count]=i end
+    end
+    local normal=buttons[0]
+    if not normal then
+        -- A partially built list must never fall through to a paid first row.
+        if buttons[5] or buttons[10] then return false end
+        return nil
+    end
+    if not (buttons[5] or buttons[10]) then return normal end
+    local round=challenge_round(prog)
+    if not round or round<1 or prog:GetPlayerLevel()<20
+        or prog:GetAlcoholMax()<64 or not prog.CanAdvanceChallengeRounds then return normal end
+    local reserve=180
+    if prog:GetLP()<2 then
+        -- From the 192-HP band, save 400 for rerolls after a short jump.
+        if round<54 then return normal end
+        reserve=400
+    end
+    for _,id in ipairs({"GREED03","SLOTH03","DAREKA03"}) do
+        if not soul:IsSoulAcquired(FName("SOULS_UNIQUE_"..id)) then return normal end
+    end
+    local coins=prog:GetCoin()
+    for _,count in ipairs({10,5}) do
+        local i=buttons[count]
+        if i and round+count<=99 and coins-count*80>=reserve and enabled(i)
+            and prog:CanAdvanceChallengeRounds(count) then return i end
+    end
+    return normal
+end
+
 function story_index(labels,target,ice,fragment)
     local function find(words)
         for i,label in ipairs(labels) do if has(label,words) then return i end end

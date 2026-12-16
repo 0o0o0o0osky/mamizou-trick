@@ -122,6 +122,17 @@ gameDirInput.onblur = () => {
 }
 $('installBridge').onclick = () => manageBridge('install')
 $('uninstallBridge').onclick = () => manageBridge('uninstall')
+$('launchGame').onclick = async function () {
+  this.disabled = true
+  try {
+    await api('launch-game', {})
+    notify(t('launchGameSent'))
+  } catch {
+    notify(t('launchGameFailed'))
+  } finally {
+    this.disabled = false
+  }
+}
 let saving = false
 let saveInfo
 function drawSave() {

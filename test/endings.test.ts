@@ -42,9 +42,9 @@ test('campaign bridge rerolls a replacement lethal shelf at a paid quote only on
       for i=1,3 do table.insert(lists.BP_Drink_C,object({DrinkData=object({Alcohol=value})})) end
       local meta=detect_choice_meta(game)
       build_live_state_json({},meta)
-      poll_route_b_command({},meta,raw)
+      poll_bridge_command({},meta,raw)
       now=now+1
-      poll_route_b_command({},meta,raw)
+      poll_bridge_command({},meta,raw)
     end
     visit(12)
     assert(clicks==1)

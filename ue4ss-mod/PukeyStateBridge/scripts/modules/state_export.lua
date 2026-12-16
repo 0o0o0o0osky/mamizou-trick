@@ -1,6 +1,7 @@
 -- Public members belong to the current bridge build only.
 return function(_ENV)
 local LAST_PAYLOAD = ""
+local drinking_deal
 
 local function proof(n)
     return math.max(-99,math.min(99,(math.modf(n))))
@@ -82,7 +83,7 @@ function build_live_state_json(glasses, choice_meta)
     local live_coins = safe_num(prog, "CurrentCoins", nil)
     local coins = live_coins or 0
     local candles = safe_num(prog, "CurrentLP", 0)
-    local round_num = safe_num(prog, "CurrentRound", 1)
+    local round_num = challenge_round(prog) or safe_num(prog, "CurrentRound", 1)
     local turn_num = safe_num(mgs, "CurrentTurn", 0) + 1
 
     local p_status = (player and player:IsValid()) and player.DrinkerStatus or nil
@@ -97,6 +98,23 @@ function build_live_state_json(glasses, choice_meta)
     local screen = meta.screen
     local ended = card_phase_ended(mgs, glasses, meta)
     local deal = tostring(round_num) .. ":" .. tostring(turn_num)
+    -- card_phase_ended detects the input window. The card phase stays over
+    -- when that window closes for the drink animation and Fam's selection.
+    if not in_game_phase or screen ~= "NONE" or drinking_deal ~= deal then
+        drinking_deal = nil
+    end
+    local turn = "PLAYER"
+    if screen == "NONE" and (ended or drinking_deal == deal) then
+        drinking_deal = deal
+        ended = true
+        turn = "GODDESS"
+        for _, cup in ipairs(glasses) do
+            if not cup.hidden and glass_can_select(cup.actor) then
+                turn = "PLAYER"
+                break
+            end
+        end
+    end
     if not in_game_phase or screen == "DRINK_DECK" or screen == "FAM_RULE" then
         runtime.shuffled_deal, runtime.bell_chance, runtime.kiss = nil, nil, nil
     elseif screen == "BEFORE_START" or screen == "DISCARD" or screen == "COIN_FLIP" or ended then
@@ -292,7 +310,7 @@ function build_live_state_json(glasses, choice_meta)
   "choiceMeta": %s,
   "oracle": %s,
   "state": {
-    "turn": "PLAYER",
+    "turn": "%s",
     "cardPhaseEnded": %s,
     "player": { "drunkenness": %d, "maxDrunkenness": %d },
     "goddess": { "drunkenness": %d, "maxDrunkenness": %d },
@@ -307,7 +325,7 @@ function build_live_state_json(glasses, choice_meta)
   }
 }]],
         os.time(), phase, exec_json, outside_json(prog,in_game_phase,glasses), meta_json, oracle_json,
-        tostring(ended),
+        turn, tostring(ended),
         math.floor(p_drunk), math.floor(p_max),
         math.floor(g_drunk), math.floor(g_max),
         table.concat(cup_entries, ", "),
