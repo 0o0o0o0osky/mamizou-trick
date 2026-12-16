@@ -1,13 +1,28 @@
 import { $, app, bridgeText, isIdle, retreatLabel, shouldRerollFamRule, api, hasCoinFace, discarding, flipping, notify, t, rewardOverrides, applyModifiers } from './state.js'
 import { drawEndings, drawAutoPlay, drawTurn, appendLog, loadStandby, draw } from './render.js'
 import { drawDecision, clearDecision, describe, percent } from './decisions.js'
-import { drawSettings } from './settings.js'
+import { drawSettings, syncRetreat } from './settings.js'
 
 let timer
+let lastDispatchAt = 0
+let lastDispatchVersion
+let lastOutsidePulse = 0
+
 export function currentPaceMs() {
   const pace = Number($('autoPace').value || '1800')
   return Number.isFinite(pace) ? Math.max(300, Math.min(5000, Math.round(pace))) : 1800
 }
+
+function sendAutoPulse() {
+  lastOutsidePulse = Date.now()
+  api('command', { enabled: true, outOfMatchMode: app.outOfMatchMode, targetEnding: app.targetEnding,
+    mode: app.options.mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
+}
+
+function keepModalAlive() {
+  if (app.autoPlay && Date.now() - lastOutsidePulse > 4500) sendAutoPulse()
+}
+
 function dispatchAutoCommand(answer) {
   if (!app.autoPlay || !answer?.result) return
   // Avoid rapid replacement and confirmation of the same Slate tree in unattended runs.
@@ -24,6 +39,8 @@ function dispatchAutoCommand(answer) {
     drawAutoPlay()
     notify(t('paused'))
   }
+  lastDispatchAt = Date.now()
+  lastDispatchVersion = app.liveVersion
   api('command', {
     enabled: true, outOfMatchMode: retreat ? 'off' : app.outOfMatchMode, targetEnding: app.targetEnding,
     mode: app.options.mode,
@@ -44,6 +61,7 @@ export function calculate() {
   app.lastAnswer = null
   clearTimeout(timer)
   if (discarding() || flipping()) {
+    keepModalAlive()
     $('decisions').setAttribute('aria-busy', 'false')
     drawDecision()
     return
@@ -56,7 +74,7 @@ export function calculate() {
         state: app.state,
         targetEnding: app.autoPlay && app.outOfMatchMode === 'all_endings'
           ? app.targetEnding ?? app.progress?.targetEnding : undefined,
-        progress: app.autoPlay && app.outOfMatchMode === 'all_endings' ? app.progress : undefined,
+        progress: app.progress?.challengeActive || (app.autoPlay && app.outOfMatchMode === 'all_endings') ? app.progress : undefined,
         ownedKeys: app.progress?.ownedKeys,
         options: app.options,
         retreatPolicy: app.options.retreatPolicy,
@@ -71,6 +89,7 @@ export function calculate() {
     } catch (err) {
       if (ticket !== app.revision) return
       app.lastAnswer = null
+      app.liveVersion = ''
       clearDecision()
       $('best').textContent = bridgeText(err.message, 'solveError')
     } finally {
@@ -85,7 +104,9 @@ export async function refreshBarAdvice() {
   app.barAdvice = []
   drawDecision()
   try {
-    const answer = await api('upgrades', { state: app.state, mode: app.options.mode })
+    const target = app.targetEnding ?? app.progress?.targetEnding
+    const answer = await api('upgrades', { state: app.state, mode: app.options.mode,
+      targetEnding: app.progress?.challengeActive ? 11 : app.progress?.achievedEndings?.includes(target) ? undefined : target })
     if (ticket !== app.revision) return
     app.barAdvice = answer.outOfMatchAdvice
     drawDecision()
@@ -149,7 +170,6 @@ function invalidateLive() {
   app.liveChoiceMeta = { screen: 'NONE' }
   loadStandby()
 }
-let lastOutsidePulse = 0
 export async function poll(force = false, silent = false) {
   if (polling) {
     // A manual refresh can arrive while the silent heartbeat is in flight.
@@ -161,10 +181,12 @@ export async function poll(force = false, silent = false) {
   const el = $('live')
   try {
     const mode = app.options.mode
-    const snapshot = await api('live?mode=' + encodeURIComponent(mode) + (enabled ? '&oracle=1' : ''))
+    const snapshot = await api('live?mode=' + encodeURIComponent(mode) + (enabled ? '&oracle=1' : '')
+      + (app.targetEnding ? '&targetEnding=' + app.targetEnding : ''))
     if (checkUiVersion(snapshot.uiVersion)) return false
     if (enabled !== app.oracle || mode !== app.options.mode) return false
     app.progress = snapshot.connected ? snapshot.outOfMatch : undefined
+    syncRetreat()
     drawEndings()
     const exploring = snapshot.connected && (snapshot.phase === 'EXPLORATION_OR_MENU'
       || ['POST_MATCH','TITLE','ENDING','SEARCH'].includes(snapshot.outOfMatch?.phase))
@@ -172,9 +194,7 @@ export async function poll(force = false, silent = false) {
     const waitingForDeal = snapshot.choiceMeta?.screen === 'NONE' && snapshot.state?.cups?.length === 0
     if (app.autoPlay && app.outOfMatchMode !== 'off' && (exploring || waitingForDeal || !snapshot.connected)
         && Date.now() - lastOutsidePulse > 5000) {
-      lastOutsidePulse = Date.now()
-      api('command', { enabled: true, outOfMatchMode: app.outOfMatchMode, targetEnding: app.targetEnding,
-        mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
+      sendAutoPulse()
     }
     const ready = exploring || (snapshot.connected && !!snapshot.state)
     el.classList.toggle('ready',ready)
@@ -192,9 +212,20 @@ export async function poll(force = false, silent = false) {
     if (snapshot.lastExec && !isIdle(snapshot.lastExec)) {
       appendLog('exec', 'execTag', () => bridgeText(snapshot.lastExec, 'execution'), snapshot.lastExec)
     }
-    // A heartbeat changes only the timestamp. Never re-solve or re-dispatch for it.
+    // Lua can consume a command during an input lock without changing the snapshot.
+    // Retry the cached decision with a fresh command ID, without solving again.
     const version = JSON.stringify({ ...snapshot, timestamp: undefined })
-    if (!force && app.liveVersion === version) return true
+    if (!force && app.liveVersion === version) {
+      if (app.autoPlay && !app.standby) {
+        if (discarding() || flipping()) keepModalAlive()
+        else if (lastDispatchVersion === version && app.lastAnswer
+            && app.lastAnswer.result?.bestAction?.type !== 'QUIT_TO_TITLE'
+            && Date.now() - lastDispatchAt >= Math.max(4500, currentPaceMs() * 2.5)) {
+          dispatchAutoCommand(app.lastAnswer)
+        }
+      }
+      return true
+    }
     const s = snapshot.state
     if (exploring) {
       ++app.revision
@@ -246,5 +277,5 @@ export async function poll(force = false, silent = false) {
 export function sendCurrentAutoCommand() {
   if (!app.autoPlay) return
   if (!app.standby && !discarding() && !flipping() && dispatchAutoCommand(app.lastAnswer)) return
-  api('command', { enabled: true, outOfMatchMode: app.outOfMatchMode, targetEnding: app.targetEnding, mode: app.options.mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
+  sendAutoPulse()
 }

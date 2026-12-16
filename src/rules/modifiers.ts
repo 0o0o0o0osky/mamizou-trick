@@ -1,5 +1,7 @@
 import { createRegistry } from '../registry.ts'
 import { cardThresholds } from './cards.ts'
+import { famRuleIds } from './fam.ts'
+export { astaquilaActivation, famRuleIds } from './fam.ts'
 import type { RuleModifier } from './types.ts'
 
 const registry = createRegistry<string, RuleModifier>()
@@ -27,3 +29,12 @@ registerModifier(cardThresholds)
 
 export const heavenHellControl: RuleModifier = { id: 'heaven-hell-control' }
 registerModifier(heavenHellControl)
+
+// Draw and hand transformations, including Astaquila's one-time gauge change,
+// have already happened by the time the bridge publishes a playable deal.
+for (const id of [...Object.values(famRuleIds), 'reverse-glass-select']) {
+  registerModifier(id === famRuleIds[13] ? {
+    id,
+    modifyDrink: (_, actor, __, proof) => actor === 'GODDESS' ? -proof : proof,
+  } : { id })
+}

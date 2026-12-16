@@ -2,8 +2,8 @@ import { skinCopy } from '../web/astra/modules/state.js'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import test from 'node:test'
-import { chromium, type Page } from 'playwright-core'
+import test, { type TestContext } from 'node:test'
+import { chromium, type Browser, type Page } from 'playwright-core'
 import { start } from './astra-server.ts'
 
 function bridge(saved: string) {
@@ -44,6 +44,111 @@ const match = {
       (id, i) => ({ id, level: [3, 2, 1, 3, 2][i] })),
   },
 }
+
+async function autopilot(t: TestContext, browser: Browser) {
+  const { saved, url } = await start(t, 60000)
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  t.after(() => page.close())
+  page.setDefaultTimeout(10000)
+  // Freeze the background interval and drive each poll and solve debounce explicitly.
+  const now = Date.now()
+  await page.clock.install({ time: now })
+  await page.clock.pauseAt(now + 1000)
+  await page.goto(new URL('/', url).href)
+  await page.waitForSelector('html[data-ready=true]')
+  const commands: any[] = []
+  page.on('request', request => {
+    if (request.url() === url + 'command') commands.push(request.postDataJSON())
+  })
+  async function pollAfter(ms: number) {
+    await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + ms)
+    assert.equal(await page.evaluate(async path => (await import(path)).poll(), '/modules/autopilot.js'), true)
+  }
+  const nextCommand = () => page.waitForResponse(url + 'command').then(response => response.json())
+  return { page, write: bridge(saved), pollAfter, commands, nextCommand }
+}
+
+test.describe('desktop autopilot', () => {
+  let browser: Browser
+  test.before(async () => {
+    browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
+  })
+  test.after(() => browser.close())
+
+  test('retries an unchanged decision with a fresh ID, but never retries retreat', async t => {
+    const { page, write, pollAfter, commands, nextCommand } = await autopilot(t, browser)
+    let solves = 0
+    page.on('request', request => { if (request.url().endsWith('/api/solve')) solves++ })
+    await page.dispatchEvent('[data-retreat=always]', 'click')
+    write(match)
+    await pollAfter(0)
+    await page.clock.runFor(85)
+    await page.waitForSelector('.metrics')
+    const initial = nextCommand()
+    await page.dispatchEvent('#autoPlay', 'click')
+    const first = await initial
+    assert.ok(commands[0].action)
+    write({ ...match, timestamp: 123 })
+    await pollAfter(4499)
+    assert.equal(commands.length, 1)
+    const retry = nextCommand()
+    await pollAfter(1)
+    assert.ok((await retry).commandId > first.commandId)
+    assert.deepEqual(commands[1], commands[0])
+    await pollAfter(4499)
+    assert.equal(commands.length, 2)
+    assert.equal(solves, 1)
+
+    // Keep autoplay armed so the retreat guard is exercised independently of auto-pause.
+    await page.evaluate(async path => {
+      const { app } = await import(path)
+      app.lastAnswer.result.bestAction = { type: 'QUIT_TO_TITLE' }
+    }, '/modules/state.js')
+    await pollAfter(1)
+    assert.equal(commands.length, 2)
+    assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), 'true')
+  })
+
+  test('retries a failed solve on the next identical snapshot', async t => {
+    const { page, write, pollAfter, commands, nextCommand } = await autopilot(t, browser)
+    await page.route('**/api/solve', route => route.fulfill({ status: 503, json: { error: 'busy' } }), { times: 1 })
+    write(match)
+    await pollAfter(0)
+    const pulse = nextCommand()
+    await page.dispatchEvent('#autoPlay', 'click')
+    await pulse
+    await page.clock.runFor(85)
+    await page.getByText('busy', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(async path => (await import(path)).app.liveVersion, '/modules/state.js'), '')
+    await pollAfter(900)
+    const recovered = nextCommand()
+    await page.clock.runFor(85)
+    await recovered
+    assert.ok(commands[1].action)
+  })
+
+  test('renews discard and coin modals without replaying a move', async t => {
+    const { page, write, pollAfter, commands, nextCommand } = await autopilot(t, browser)
+    await page.dispatchEvent('[data-outside=all_endings]', 'click')
+    await page.selectOption('#endingTarget', '6', { force: true })
+    write({ ...match, choiceMeta: { screen: 'DISCARD' } })
+    await pollAfter(0)
+    const initial = nextCommand()
+    await page.dispatchEvent('#autoPlay', 'click')
+    await initial
+    for (const screen of ['DISCARD', 'COIN_FLIP']) {
+      write({ ...match, choiceMeta: { screen } })
+      const before = commands.length
+      await pollAfter(4500)
+      assert.equal(commands.length, before)
+      const pulse = nextCommand()
+      await pollAfter(1)
+      await pulse
+      assert.deepEqual(commands[before], { enabled: true, outOfMatchMode: 'all_endings',
+        targetEnding: 6, mode: 'PUSH_WIN', paceMs: 1800, action: null })
+    }
+  })
+})
 
 async function checkLayout(page: Page, active: boolean) {
   for (const id of ['minimal', 'geidontei', 'hell-bar']) {
@@ -223,6 +328,16 @@ test('language follows the browser, switches live and persists across reloads', 
     await page.screenshot({ path: join(process.env.MAMIZOU_PREVIEW_DIR, 'v32_en_settings.png'), animations: 'disabled' })
   }
   await page.locator('[data-outside=all_endings]').click()
+  const target = page.locator('#endingTarget')
+  const retreat = page.locator('[data-retreat][aria-pressed=true]')
+  await target.selectOption('11')
+  assert.equal(await retreat.getAttribute('data-retreat'), 'last_candle')
+  await target.selectOption('6')
+  assert.equal(await retreat.getAttribute('data-retreat'), 'off')
+  await page.locator('[data-retreat=off]').click()
+  await target.selectOption('11')
+  assert.equal(await retreat.getAttribute('data-retreat'), 'off')
+  await target.selectOption('')
   await page.locator('details summary').click()
   assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll(
     'header, header button, .log-head, .drawer-body, #drawer button, #drawer label, #drawer h3, .card strong'

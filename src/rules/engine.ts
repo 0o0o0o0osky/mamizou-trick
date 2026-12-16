@@ -1,6 +1,7 @@
 import { availableCups, drinkOffset, effectiveCard, getCard, isDrinkStatus } from './cards.ts'
 import type { Effect } from './cards.ts'
-import { allowed, coinsForOutcome, evaluateTerminal, isTerminal } from './settlement.ts'
+import { allowed, coinsForOutcome, evaluateTerminal, isTerminal, settleFamGauge } from './settlement.ts'
+import { bonusFactor, clampProof, drinkActor, famRoom, hasRule, trickCost } from './fam.ts'
 import { requireStrategy } from '../solver/strategies.ts'
 import type {
   Action, Actor, DrinkAction, GameState, PoolPossibility, StrategyMode,
@@ -38,7 +39,7 @@ function possibilities(state: GameState): readonly PoolPossibility[] {
 }
 
 function effective(raw: number, multiplier = 1): number {
-  return Math.min(99, raw * multiplier)
+  return clampProof(raw * multiplier)
 }
 
 export function getCupValueDistribution(state: GameState, cupIndex: number): readonly CupOutcome[] {
@@ -85,6 +86,7 @@ function reveal(state: GameState, index: number, observation: CupOutcome): GameS
 }
 
 export function drinkAmount(state: GameState, actor: Actor, index: number, value: number): number {
+  if (!state.famParams?.glassAlcoholApplied) value = clampProof(value * bonusFactor(state))
   if (actor === 'PLAYER' && value > 0) value = Math.max(0, value + drinkOffset(state.hand))
   for (const rule of state.modifiers ?? []) {
     value = rule.modifyDrink?.(state, actor, index, value) ?? value
@@ -92,20 +94,34 @@ export function drinkAmount(state: GameState, actor: Actor, index: number, value
   return value
 }
 
-function drink(state: GameState, actor: Actor, index: number, scale = 1): GameState {
+function drink(state: GameState, selector: Actor, index: number, scale = 1): GameState {
+  const actor = drinkActor(state, selector)
   const cup = state.cups[index]
   const key = actor === 'PLAYER' ? 'player' : 'goddess'
   const amount = drinkAmount(state, actor, index, cup.knownValue! * scale)
   const drunkenness = Math.max(0, state[key].drunkenness + amount)
+  const compare = hasRule(state, 'player-max-down-unless-stronger') && !state.cheers?.compared
   return {
     ...state,
+    ...(compare ? { cheers: { ...state.cheers, [actor]: (state.cheers?.[actor] ?? 0) + amount } } : {}),
     ...(actor === 'PLAYER' && state.drinksThisRound !== undefined
       ? { drinksThisRound: state.drinksThisRound + 1 } : {}),
     [key]: { ...state[key], drunkenness },
     cups: state.cups.with(index, { ...cup, consumed: true }),
-    turn: actor === 'PLAYER' ? 'GODDESS' : 'PLAYER',
+    turn: selector === 'PLAYER' ? 'GODDESS' : 'PLAYER',
     cardPhaseEnded: false,
   }
+}
+
+// Native OnUpdatedAlcoholByDrink reports a total for a multi-glass drink.
+// Compare once, after the last glass of this selection has resolved.
+function compareCheers(s: GameState): GameState {
+  const c = s.cheers
+  if (!c || c.compared || c.PLAYER === undefined || c.GODDESS === undefined) return s
+  const max = s.player.maxDrunkenness
+  const loss = c.PLAYER > c.GODDESS ? 0 : Math.min(10, max)
+  return { ...s, cheers: { ...c, compared: true }, player: { ...s.player, maxDrunkenness: max - loss,
+    maxDrunkennessLost: (s.player.maxDrunkennessLost ?? 0) + loss } }
 }
 
 function prepare(state: GameState, action: Action): readonly Effect[] {
@@ -141,6 +157,9 @@ function prepare(state: GameState, action: Action): readonly Effect[] {
     s => ({
       ...s,
       hand: s.hand.toSpliced(handIndex, 1),
+      coins: s.coins - trickCost(s),
+      ...(s.famParams?.lockToFirstUsedSkillItemID && !s.famParams.firstUsedTrick
+        ? { famParams: { ...s.famParams, firstUsedTrick: cardId } } : {}),
       cardUses: { ...s.cardUses, [cardId]: (s.cardUses?.[cardId] ?? 0) + 1 },
     }),
     ...effects,
@@ -167,8 +186,9 @@ export function* getOutcomeProbabilities(
 ): Generator<Outcome, void> {
   function* resolve(s: GameState, effects: readonly Effect[], step: number, probability: number): Generator<Outcome, void> {
     if (step === effects.length || isTerminal(s)) {
+      if (s.cheers) s = compareCheers(s)
       // A double drink is one player turn. Both cups get the same protection.
-      if (state.turn === 'PLAYER' && s.turn === 'GODDESS' && s.hand.some(isDrinkStatus)) {
+      if (state.turn !== s.turn && drinkActor(state, state.turn) === 'PLAYER' && s.hand.some(isDrinkStatus)) {
         const hand = s.hand.flatMap(c => {
           if (!isDrinkStatus(c)) return [c]
           const turnsLeft = (c.turnsLeft ?? 2) - 1
@@ -181,6 +201,7 @@ export function* getOutcomeProbabilities(
       }
       if (action.type !== 'QUIT_TO_TITLE') {
         for (const rule of state.modifiers ?? []) s = rule.afterAction?.(s, action) ?? s
+        if (s.goddess !== state.goddess) s = settleFamGauge(s)
       }
       const terminal = evaluateTerminal(s)
       if (terminal) s = { ...s, terminal, coins: coinsForOutcome(s, terminal) }
@@ -256,9 +277,16 @@ export function createGoddessPolicy(mistakeRate = 0.1): GoddessPolicy {
     // Prefer low knockout risk, then low expected intake. Split ties symmetrically.
     const risks = actions.map(({ cupIndex }) => getCupValueDistribution(state, cupIndex)
       .reduce((sum, { value, probability }) => {
-        const amount = drinkAmount(state, 'GODDESS', cupIndex, value)
-        const ko = state.goddess.drunkenness + amount >= state.goddess.maxDrunkenness
-        return sum + probability * (amount + (ko ? 100 : 0))
+        const actor = drinkActor(state, 'GODDESS')
+        const amount = drinkAmount(state, actor, cupIndex, value)
+        if (actor === 'PLAYER') {
+          const ko = state.player.drunkenness + amount >= state.player.maxDrunkenness
+          return sum - probability * (amount + (ko ? 200 : 0))
+        }
+        const room = state.goddess.maxDrunkenness - state.goddess.drunkenness
+        const risk = amount >= famRoom(state) ? amount + 100
+          : amount >= room ? room - 6 : amount
+        return sum + probability * risk
       }, 0))
     const minimum = Math.min(...risks)
     const ties = risks.filter(r => r === minimum).length

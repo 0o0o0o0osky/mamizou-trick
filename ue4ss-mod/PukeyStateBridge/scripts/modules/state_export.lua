@@ -2,9 +2,19 @@
 return function(_ENV)
 local LAST_PAYLOAD = ""
 
+local function proof(n)
+    return math.max(-99,math.min(99,(math.modf(n))))
+end
+
 local function drink_alcohol(mgs, data)
     local raw = safe_num(data, "Alcohol", nil)
     if raw == nil then return end
+    local read, blessed = quiet_try(function() return mgs:GetBlessedAlcohol(data) end)
+    -- The native shelf getter adds only unapplied blessings. In particular,
+    -- an already tripled, blessed draw must not be multiplied again.
+    if safe_num(data,"FinalAlcohol",nil)~=nil and read and type(blessed)=="number" then
+        return raw,1,proof(blessed)
+    end
     local applied = safe_num(data, "AppliedBlessingCount", 0)
     local applied_multiplier = 2 ^ math.min(52, math.max(0, applied))
     local base = safe_num(data, "DefaultAlcohol", nil)
@@ -12,7 +22,6 @@ local function drink_alcohol(mgs, data)
     local ok, count = quiet_try(function() if id then return mgs:GetDrinkBlessingCount(id) end end)
     local deck_multiplier = 2 ^ math.min(52, ok and type(count) == "number" and math.max(0, count) or 0)
     local multiplier = math.max(applied_multiplier, deck_multiplier)
-    local read, blessed = quiet_try(function() return mgs:GetBlessedAlcohol(data) end)
     -- A runtime copy may already hold the effective value even when only the
     -- deck exposes the count. Recover capped draws from the base, never by division.
     if base and applied > 0 and (raw == base * applied_multiplier
@@ -26,7 +35,7 @@ local function drink_alcohol(mgs, data)
         and blessed == math.min(99, raw * applied_multiplier) then
         multiplier = applied_multiplier
     end
-    return raw, multiplier, math.min(99, raw * multiplier)
+    return raw, multiplier, proof(raw * multiplier)
 end
 
 local function read_drink_shelf(mgs, pool, identities)
@@ -59,19 +68,6 @@ local function read_drink_shelf(mgs, pool, identities)
         table.insert(identities, entry.identity)
     end
     return drinks
-end
-
--- Suggested rules have not taken effect yet. Keep them separate from active modifiers.
-local fam_ids = { [9] = "blind", [12] = "restriction", [19] = "trick-cost" }
-local function suggested_rules(mgs, screen)
-    if screen ~= "FAM_RULE" then return "" end
-    local ids = {}
-    for _, key in ipairs({"LastSuggestedFamSkill", "LastSuggestedFamSkillPartner"}) do
-        local ok, item = quiet_try(function() return mgs[key] end)
-        local id = ok and fam_ids[safe_num(item, "SkillItemID", -1)]
-        if id then table.insert(ids, '"' .. id .. '"') end
-    end
-    return '"famRules": [' .. table.concat(ids, ", ") .. '], '
 end
 
 function build_live_state_json(glasses, choice_meta)
@@ -130,20 +126,30 @@ function build_live_state_json(glasses, choice_meta)
             table.insert(cup_entries, '{"knownValue": null, "consumed": true}')
             table.insert(oracle_vals, "null")
         else
-            local raw, multiplier, effective = drink_alcohol(mgs, cup.data)
+            -- PreviewAlcoholDelta starts with runtime Alcohol (including draw
+            -- effects), then applies the glass multiplier before actor effects.
+            -- Older assets lacking the result fields need blessing recovery.
+            local raw, multiplier, effective
+            if safe_num(cup.data,"FinalAlcohol",nil)~=nil then
+                raw=safe_num(cup.data,"Alcohol",nil)
+                multiplier,effective=1,proof(raw)
+            else
+                raw,multiplier,effective=drink_alcohol(mgs,cup.data)
+                if not runtime.ORACLE_MODE then raw,multiplier=effective,1 end
+            end
             assert(raw ~= nil, "Live DrinkData has no Alcohol")
             -- A player's blessing belongs to the glass, independent of
             -- Fam's deck blessing. Never disclose a hidden base by position.
             local ok,factor=quiet_try(function() return cup.actor.EffectToDrink.Multiplier end)
             if ok and type(factor)=="number" and factor>1 then
                 multiplier=multiplier*factor
-                effective=math.min(99,effective*factor)
+                effective=proof(effective*factor)
             end
             -- OpenToPlayer runs during the showcase too. Wait for post-shuffle input.
             local known = reveal_allowed and safe_bool(cup.actor, "bIsOpenedToPlayer", false)
             if known then
                 local id=safe_num(cup.data,"DrinkID",0)
-                local extra=(id==70 or id==90 or id==100) and (', "drinkId": '..id) or ""
+                local extra=(id==70 or id==90 or id==100 or id==120) and (', "drinkId": '..id) or ""
                 table.insert(cup_entries, string.format('{"knownValue": %d%s}', math.floor(effective),extra))
             else
                 table.insert(pool, raw)
@@ -192,6 +198,12 @@ function build_live_state_json(glasses, choice_meta)
         end
         meta.lightShelf=target~=6 and not useful and pool[3]<9
             and (pool[2]<=1 and pool[3]<=5 or seek and p_max-p_drunk>10)
+        if target==6 and p_max>p_drunk then
+            local need=2-p_drunk
+            local missed=p_max==3 and need>0 and pool[1]~=need and pool[2]~=need and pool[3]~=need
+            meta.coolingMiss=p_max<=6 and (missed or pool[3]>=p_max)
+            meta.heavyShelf=not shelf[100] and pool[1]+pool[2]+pool[3]>27
+        end
         if seek and target~=5 and p_max-p_drunk<=10 then
             meta.lightShelf=pool[1]>=p_max-p_drunk or (pool[2]>=p_max-p_drunk and pool[1]>0)
         end
@@ -218,17 +230,13 @@ function build_live_state_json(glasses, choice_meta)
         or '{"enabled": false}'
 
     update_choice(meta, mgs, round_num, turn_num, in_game_phase, glasses, identities, live_coins)
-    meta.rescueShelf=(meta.lethalShelf or meta.stairMiss and meta.rerollCost<=35 and runtime.drink_reroll_count<3)
+    meta.rescueShelf=(meta.lethalShelf or meta.stairMiss and meta.rerollCost<=35 and runtime.drink_reroll_count<3
+        or meta.coolingMiss and meta.rerollCost<=65 and runtime.drink_reroll_count<3
+        or meta.heavyShelf and coins>=100 and meta.rerollCost<=15 and runtime.drink_reroll_count==0)
         and meta.rerollCost<=coins
     if meta.lightShelf and meta.rerollCost~=0 and coins<500 then meta.lightShelf=false end
-    if screen=="FAM_RULE" and in_game_phase and runtime.guard_inputs then
-        local a=safe_num(mgs.LastSuggestedFamSkill,"SkillItemID",0)
-        local b=safe_num(mgs.LastSuggestedFamSkillPartner,"SkillItemID",0)
-        meta.rules=a..","..b
-        local costly={[8]=true,[9]=true,[11]=true,[12]=true,[13]=true,[19]=true}
-        local limit=coins>=700 and 300 or coins>=500 and 200 or coins>=300 and 100 or 0
-        meta.changeRule=(costly[a] or costly[b]) and meta.rerollCost<=limit
-    end
+    local fam, modifiers
+    if in_game_phase then fam,modifiers=fam_state_json(mgs,meta,coins) end
     local meta_json = string.format(
         '{"screen": "%s", "rerollCost": %d, "canReroll": %s, "rerolledCount": %d}',
         meta.screen or "NONE", math.floor(meta.rerollCost or 0),
@@ -237,6 +245,9 @@ function build_live_state_json(glasses, choice_meta)
     )
     if screen=="DRINK_DECK" and #identities==3 and shelf and shelf[90] then
         meta_json = meta_json:sub(1, -2) .. ', "hasBlessingDrink": true}'
+    end
+    if screen=="DRINK_DECK" and #identities==3 and shelf and shelf[100] then
+        meta_json = meta_json:sub(1, -2) .. ', "hasResetDrink": true}'
     end
     local exec_json = '"' .. json_escape(runtime.LAST_EXEC_MSG) .. '"'
 
@@ -292,7 +303,7 @@ function build_live_state_json(glasses, choice_meta)
     "candles": %d,
     "round": %d,
     "match": %d,
-    "modifiers": ["card-thresholds"]
+    "modifiers": [%s]
   }
 }]],
         os.time(), phase, exec_json, outside_json(prog,in_game_phase,glasses), meta_json, oracle_json,
@@ -301,8 +312,8 @@ function build_live_state_json(glasses, choice_meta)
         math.floor(g_drunk), math.floor(g_max),
         table.concat(cup_entries, ", "),
         json_int_array(pool),
-        suggested_rules(mgs, screen) .. history, table.concat(hand_entries, ", "),
-        math.floor(coins), math.floor(candles), math.floor(round_num), math.floor(turn_num)
+        fam .. history, table.concat(hand_entries, ", "),
+        math.floor(coins), math.floor(candles), math.floor(round_num), math.floor(turn_num), modifiers
     )
 end
 

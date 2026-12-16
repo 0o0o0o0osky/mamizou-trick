@@ -49,6 +49,20 @@ test('only missing fragments for 09 and 10 justify seeking a revealed Kiss', () 
 })
 
 const kiss = {id:'VOMIT_KISS', rankThresholds:[-4,-3,-2,-1], usable:false}
+
+test('reserve Blessing only while waiting for a missing fragment with Kiss in hand', () => {
+  const board = {...state, hand:[state.hand[0],kiss]}
+  for (const targetEnding of [9,10]) {
+    const canBless = (s: GameState, ownedKeys: string[] = [], kissPlayed = false) =>
+      getLegalActions(campaignTable({targetEnding,state:s,progress:{...progress,kissPlayed},ownedKeys},s))
+        .some(a => a.type === 'PLAY_CARD' && a.cardId === 'DEVIL_BLESSING')
+    assert.equal(canBless(board),false)
+    assert.equal(canBless({...board,player:{drunkenness:50,maxDrunkenness:54}}),true)
+    assert.equal(canBless(state),true)
+    assert.equal(canBless(board,['KEY_GODDESS_FRAGMENT']),true)
+    assert.equal(canBless(board,[],true),true)
+  }
+})
 test('live 31/54 vs 47/78 never takes the 15 over two fives, including the committed drink and fallback', () => {
   const board = {...state, round:12, match:10, player:{drunkenness:31,maxDrunkenness:54},
     goddess:{drunkenness:47,maxDrunkenness:78}, modifiers:['card-thresholds'],

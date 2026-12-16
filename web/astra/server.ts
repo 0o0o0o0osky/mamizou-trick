@@ -165,7 +165,10 @@ const server = createServer(async (req, res) => {
       if (url.pathname === '/api/live') {
         const [snapshot, version] = await Promise.all([live(url.searchParams.get('oracle') === '1'), uiVersion()])
         if (snapshot.phase === 'EXPLORATION_OR_MENU' && Array.isArray(snapshot.state?.hand)) {
-          snapshot.outOfMatchAdvice = upgradeAdvice(snapshot.state, url.searchParams.get('mode') ?? 'PUSH_WIN')
+          const progress = snapshot.outOfMatch
+          const target = Number(url.searchParams.get('targetEnding')) || progress?.targetEnding || undefined
+          snapshot.outOfMatchAdvice = upgradeAdvice(snapshot.state, url.searchParams.get('mode') ?? 'PUSH_WIN',
+            progress?.challengeActive ? 11 : target && progress?.achievedEndings?.includes(target) ? undefined : target)
         }
         return json({ ...snapshot, uiVersion: version })
       }
@@ -192,8 +195,8 @@ const server = createServer(async (req, res) => {
       return json(await commit)
     }
     if (req.method === 'POST' && url.pathname === '/api/upgrades') {
-      const { state, options, mode } = await readBody(req)
-      return json({ outOfMatchAdvice: upgradeAdvice(state, options?.mode ?? mode) })
+      const { state, options, mode, targetEnding } = await readBody(req)
+      return json({ outOfMatchAdvice: upgradeAdvice(state, options?.mode ?? mode, targetEnding) })
     }
     if (req.method === 'POST' && url.pathname === '/api/solve') {
       return json(solveRequest(await readBody(req)))

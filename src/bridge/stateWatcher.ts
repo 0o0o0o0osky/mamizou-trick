@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { StateSourceAdapter } from '../plugins/interfaces.ts'
 import { resolveModifiers as defaultResolveModifiers } from '../rules/modifiers.ts'
+import { clampProof, famRuleIds } from '../rules/fam.ts'
 import type { BridgeSnapshot, OraclePayload, GameState, RuleModifier } from '../rules/types.ts'
 
 export type ModifierResolver = (ids: readonly string[] | undefined) => readonly RuleModifier[]
@@ -73,7 +74,7 @@ export function prepareCups(state: Pick<GameState, 'cups' | 'remainingPool'>, or
     const raw = values[i]
     if (!consumed && knownValue === null && typeof raw === 'number' && Number.isFinite(raw)) {
       remainingPool = removeDraw(remainingPool, raw)
-      return { knownValue: Math.min(99, raw * (multiplier ?? 1)) }
+      return { knownValue: clampProof(raw * (multiplier ?? 1)) }
     }
     return { knownValue, consumed, multiplier,
       ...(knownValue !== null && !consumed && Number.isSafeInteger(drinkId) ? { drinkId } : {}) }
@@ -84,6 +85,7 @@ export function prepareCups(state: Pick<GameState, 'cups' | 'remainingPool'>, or
 
 export function prepareHand(hand: GameState['hand'], screen?: string) {
   return hand.map(card => {
+    if (card.locked !== undefined && typeof card.locked !== 'boolean') throw Error('手牌锁定状态无效')
     if (card.usable !== undefined && typeof card.usable !== 'boolean') throw Error('手牌可用性无效')
     if (card.rankThresholds && (card.rankThresholds.length !== 4 || !card.rankThresholds.every(Number.isFinite)))
       throw Error('手牌门槛无效')
@@ -95,6 +97,35 @@ export function prepareHand(hand: GameState['hand'], screen?: string) {
   })
 }
 
+/** Merge the additive hot-reload fields even if a client overrides standard
+ * modifiers. A paired suggestion does not activate either offered rule. */
+export function prepareFam(state: NonNullable<BridgeSnapshot['state']>, ids = state.modifiers) {
+  const params = state.famParams
+  if (params !== undefined) {
+    if (!params || typeof params !== 'object' || Array.isArray(params)) throw Error('Invalid famParams')
+    for (const [key, v] of Object.entries(params)) {
+      if (v === undefined) continue
+      const valid = key === 'firstUsedTrick' ? typeof v === 'string'
+        : key === 'allowedAlcohols' ? Array.isArray(v) && v.every(Number.isSafeInteger)
+        : ['reverseGlassSelect', 'glassAlcoholApplied', 'lockToFirstUsedSkillItemID',
+          'requirePlayerAlcoholAtLeastBartender', 'ignoreBaseDrinkMinRate'].includes(key)
+          ? typeof v === 'boolean'
+          : typeof v === 'number' && Number.isFinite(v) && v >= 0 &&
+            (key !== 'trickUseCoinCost' || Number.isSafeInteger(v))
+      if (!valid) throw Error('Invalid famParams.' + key)
+    }
+  }
+  for (const list of [state.activeFamSkillIds, state.suggestedFamSkillIds]) {
+    if (list !== undefined && (!Array.isArray(list) || !list.every(Number.isSafeInteger))) throw Error('Invalid Fam IDs')
+  }
+  const active = (state.activeFamSkillIds ?? []).map(id => famRuleIds[id]).filter(Boolean)
+  if (params?.reverseGlassSelect) active.push('reverse-glass-select')
+  if (params?.trickUseCoinCost) active.push('trick-cost')
+  if (state.famModifiers) active.push(...state.famModifiers)
+  if (!active.length) return ids
+  return [...new Set([...(ids ?? []), ...active])]
+}
+
 export function snapshotToGameState(
   snapshot: BridgeSnapshot,
   options: SnapshotNormalizeOptions = {},
@@ -102,7 +133,7 @@ export function snapshotToGameState(
   const state = snapshot.state
   if (snapshot.phase === 'EXPLORATION_OR_MENU' || !state?.player || !state.goddess ||
       !Array.isArray(state.cups) || !Array.isArray(state.hand)) return null
-  const modifiers = (options.resolveModifiers ?? defaultResolveModifiers)(state.modifiers)
+  const modifiers = (options.resolveModifiers ?? defaultResolveModifiers)(prepareFam(state))
   const result = { ...state, hand: prepareHand(state.hand, snapshot.choiceMeta?.screen), ...prepareCups(state, options.allowOracle === true ? snapshot.oracle : undefined), modifiers }
   Reflect.deleteProperty(result, 'oracle')
   return result

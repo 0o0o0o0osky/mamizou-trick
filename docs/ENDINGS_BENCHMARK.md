@@ -1,5 +1,32 @@
 # Ending route benchmark
 
+## Dedicated routes for 06 and 11
+
+Run each command with seeds 1001 and 2001. The default budget is depth 3 with 32 rollouts. The challenge policy extends that budget on critical or combo turns.
+
+```powershell
+node src/benchmark/endings.ts --endings 6 --campaigns 40 --seed 1001
+node src/benchmark/endings.ts --endings 11 --campaigns 40 --seed 1001
+```
+
+The 06 control retains the original ten unlocked cards. The fresh route starts with the three basic skills at rank one, declines competing skill unlocks, and assumes ENVY I is offered at a bar after four drinks. It costs 50 coins. Both cases use the same 45% prize rate, three starting cards, three spare LP, 30 initial capacity and 12-win limit. Only a legal cooling play that exhausts raw capacity counts as a clear. The fresh route models the effect of controlling unlocks. The simulator does not measure actual offer frequency.
+
+| Seed | Original full pool, plays / clears | Revised full pool, plays / clears | Fresh ENVY, plays / clears | Fresh ENVY resets |
+|---|---|---|---|---|
+| 1001 | 93 / 0 | 158 / 0 | 269 / 2 | 125 |
+| 2001 | 91 / 0 | 135 / 0 | 285 / 1 | 123 |
+
+Each column covers 40 campaigns per seed. Plays count Cool Off uses. All three capacity-zero triggers occurred in the fresh scenario. With all skills already unlocked, more cooling plays alone did not produce a clear.
+
+The 11 comparison uses the previous noSL default and the new adaptive 0.5noSL default. The benchmark resumes each proven forced retreat on a fresh deal. It excludes retreats from settled matches. The 99-win column extrapolates from the observed rates at LP ≥ 2 and LP ≤ 1 with three initial LP and no refills. The sample at low LP was small, especially on seed 1001. These projections are sensitive to individual losses.
+
+| Seed | Ten wins | Settled match wins | Wins at LP ≤ 1 | Forced retreats | Projected 99 wins |
+|---|---|---|---|---|---|
+| 1001 | 38/40 → 38/40 | 391/436 → 394/436 | 31/38 → 28/34 | 0 → 2 | 0.149% → 0.258% |
+| 2001 | 38/40 → 39/40 | 393/459 → 396/458 | 78/88 → 80/86 | 0 → 1 | 0.061% → 1.505% |
+
+## Earlier benchmark with seeds 1 and 101
+
 Each arrow compares the original strategy with the revised strategy over 40 paired campaigns. One campaign represents 2.5 percentage points. Seed 1 was used for development and seed 101 for the held-out comparison. Match wins include every settled attempt, including intentional losses. The failure columns count campaigns by their final outcome. Row 11 measures ten wins under noSL.
 
 ## Reproduction

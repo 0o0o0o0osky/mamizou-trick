@@ -30,6 +30,8 @@ export interface CardInstance {
   readonly effectiveLevel?: number
   readonly rankThresholds?: readonly number[]
   readonly usable?: boolean
+  /** A seal or face-down slot survives simulated card plays. */
+  readonly locked?: boolean
   readonly turnsLeft?: number
   readonly params?: Readonly<Record<string, number>>
 }
@@ -61,6 +63,27 @@ export interface PoolPossibility {
   readonly probability: number
 }
 
+export interface FamParams {
+  readonly reverseGlassSelect?: boolean
+  readonly coolOffAlcoholOverride?: number
+  readonly trickUseCoinCost?: number
+  readonly requiredAlcoholAddition?: number
+  readonly requiredAlcoholMultiplier?: number
+  readonly requirePlayerAlcoholAtLeastBartender?: boolean
+  readonly lockToFirstUsedSkillItemID?: boolean
+  readonly firstUsedTrick?: CardId
+  readonly coinUsedMultiplier?: number
+  readonly coinGainedMultiplier?: number
+  readonly famCoinGainedMultiplier?: number
+  readonly glassAlcoholApplied?: boolean
+  readonly overkillAlcoholMargin?: number
+  readonly specialDrinkRateMultiplier?: number
+  readonly ignoreBaseDrinkMinRate?: boolean
+  readonly allowedAlcohols?: readonly number[]
+  readonly additionalTransformRules?: number
+  readonly temporarilyDrawableDrinks?: number
+}
+
 export interface GameState {
   readonly turn: Actor
   readonly player: Drinker
@@ -81,8 +104,14 @@ export interface GameState {
   /** Live Pukey Kiss redirects the next drink during cheers. */
   readonly kiss?: boolean
   readonly famRules?: readonly string[]
+  readonly suggestedFamSkillIds?: readonly number[]
+  readonly activeFamSkillIds?: readonly number[]
+  readonly famParams?: FamParams
+  /** Simulated drink deltas for the current cheers, compared once under rule 17. */
+  readonly cheers?: { readonly PLAYER?: number, readonly GODDESS?: number, readonly compared?: boolean }
   readonly coins: number
   readonly candles: number
+  readonly challengeActive?: boolean
   readonly round?: number
   readonly match?: number
   readonly modifiers?: readonly RuleModifier[]
@@ -102,6 +131,7 @@ export interface OraclePayload {
 export interface ChoiceScreenMeta {
   /** Public, unordered shelf contents before shuffling. */
   readonly hasBlessingDrink?: boolean
+  readonly hasResetDrink?: boolean
   readonly screen?: 'DRINK_DECK' | 'FAM_RULE' | 'BEFORE_START' | 'DISCARD' | 'COIN_FLIP' | 'COIN_RESULT' | 'NONE'
   readonly rerollCost?: number
   readonly rerolledCount?: number
@@ -149,7 +179,10 @@ export interface BridgeSnapshot {
   } | null
   readonly choiceMeta?: ChoiceScreenMeta
   readonly oracle?: OraclePayload
-  readonly state?: Omit<GameState, 'modifiers'> & { readonly modifiers?: readonly string[] }
+  readonly state?: Omit<GameState, 'modifiers'> & {
+    readonly modifiers?: readonly string[]
+    readonly famModifiers?: readonly string[]
+  }
 }
 
 export interface AchievementGoal {

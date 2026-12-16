@@ -7,15 +7,14 @@ local function visible(n) return visible_widget(n,true) end
 local function address(w) return tostring(w:GetAddress()) end
 local nav, current, since, sent, nextAt = {}, nil, 0, false, 0
 
-function outside_settings(raw,arming_intro)
+function outside_settings(raw)
     if not raw or not raw:find("}%s*$") or not raw:find('"enabled"%s*:%s*true')
         or raw:find('"QUIT_TO_TITLE"') then return end
     local id = raw:match('"commandId"%s*:%s*(%d+)')
-    if not id or (id == runtime.startup_command and not arming_intro) then return end
+    if not id or id == runtime.startup_command then return end
     -- Action data must never be able to opt in to a cursed route.
     raw=raw:match('^(.-)"action"%s*:') or raw
     local issued=tonumber(raw:match('"timestamp"%s*:%s*(%d+)'))
-    if arming_intro and (not issued or math.abs(os.time()-issued)>6) then return end
     if issued and math.abs(os.time()-issued)>20 then return end
     local mode = raw:match('"outOfMatchMode"%s*:%s*"([a-z_]+)"')
     if mode == "growth" then return mode end
@@ -89,16 +88,32 @@ local function observe(mgs,glasses)
     if step~=lastStep then log_msg("Scene "..step) lastStep=step end
 end
 
+-- RequestStart starts the warning sequence. The level listens for its finish.
+function boot_poll()
+    if not IsInGameThread() then return end
+    local w=visible("WB_Boot_C")
+    if not w then return end
+    if ready(w) and #w.OnFinishFadeOut:GetBindings()>0 and stable("boot"..address(w),4) then
+        w.OnFinishFadeOut:Broadcast()
+        set_last_exec("Boot OnFinishFadeOut")
+    end
+    return true
+end
+
 local function title(w,prog,target)
     if not ready(w) or w:IsMenuInputLocked() then return end
     local challenge=target==11 and prog:IsChallengeUnlocked()
     local button=challenge and "Button_Challenge" or "Button_Continue"
     local ix=challenge and 4 or 6
-    if not challenge and not prog:DoesSaveDataExist() then
-        if not target then return end
-        button,ix="Button_NewGame",5
+    if not challenge then
+        local saved=prog:DoesSaveDataExist()
+        if saved==false and target then
+            button,ix="Button_NewGame",5
+        elseif saved~=true then
+            return
+        end
     end
-    if ready(w[button]) and stable("title"..address(w),1.5) then
+    if ready(w[button]) and stable("title"..address(w)..button,1.5) then
         local fn="BndEvt__WB_Title_"..button.."_K2Node_ComponentBoundEvent_"..ix.."_OnPressedEvent__DelegateSignature"
         if defer_ui(w,fn) then set_last_exec("标题 · "..button) end
     end
@@ -201,7 +216,8 @@ function match_finished(mgs,glasses)
                 local id=valid(a) and a:GetFName():ToString() or ""
                 if (#glasses==0 and (id=="CS_EVENT_010_00" or id=="CS_EVENT_020_00"))
                     or id=="CS_Battle_Win" or id=="CS_Battle_Draw"
-                    or id=="CS_Battle_Lose" or id=="CS_Battle_GameOver" or id:match("^CS_EVENT_END") then
+                    or id=="CS_EVENT_CHALLENGE_100_00" or id=="CS_Battle_Lose"
+                    or id=="CS_Battle_GameOver" or id:match("^CS_EVENT_END") then
                     return true
                 end
             end
@@ -230,6 +246,7 @@ function outside_poll(raw,glasses)
     runtime.guard_inputs=false
     local mode,target=outside_settings(raw)
     if not mode then nav,current={},nil return end
+    if boot_poll() then return true end
     pace=(tonumber(raw:match('"paceMs"%s*:%s*(%d+)')) or 1800)/1000
     local mgs=first("BCS_MainGameSubsystem")
     local battle=safe_bool(mgs,"bIsGamePhase",nil)

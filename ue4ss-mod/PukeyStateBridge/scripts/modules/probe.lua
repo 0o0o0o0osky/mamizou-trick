@@ -44,6 +44,56 @@ local function dump_functions(lines, class, seen, obj)
     end
 end
 
+-- Only inspect loaded objects. Do not synchronously load soft references,
+-- construct native drink arrays, or log a hidden glass's position or ID.
+function probe_fam_rules(lines, game)
+    local function add(s) table.insert(lines,s) end
+    local function fields(name,obj)
+        local class=StaticFindObject("/Script/Bacchus.BCS_"..name)
+        if not class or not class:IsValid() then return end
+        add(name)
+        class:ForEachProperty(function(prop)
+            local key=prop:GetFName():ToString()
+            local kind=prop:GetClass():GetFName():ToString()
+            local ok,v=quiet_try(function()
+                if kind=="ArrayProperty" then return #obj[key] end
+                if kind=="IntProperty" or kind=="BoolProperty" or kind=="FloatProperty"
+                    or kind=="EnumProperty" then return obj[key] end
+            end)
+            add("  "..kind.." "..key..(ok and v~=nil and " = "..tostring(v) or ""))
+        end)
+    end
+    for _,key in ipairs({"TrickUseRestriction","DrinkDrawModifier"}) do
+        fields(key,game[key])
+    end
+    for _,key in ipairs({"bIsReverseGlassSelect","CoolOffAlcoholOverride","CoinUsedMultiplier",
+        "CoinGainedMultiplier","FirstUsedTrickSkillItemID"}) do add(key.."="..tostring(game[key])) end
+    add("GetTrickUseCoinCost="..game:GetTrickUseCoinCost())
+    add("CurrentFamSkill="..safe_num(game.CurrentFamSkill,"SkillItemID",-1))
+    game.CurrentFamSkills:ForEach(function(_,v) add("CurrentFamSkills="..safe_num(v:get(),"SkillItemID",-1)) end)
+    add("FamSkillItemDataAssets="..#game.MainGameRule.FamSkillItemDataAssets)
+    for _,item in ipairs(FindAllOf("BCS_FamSkillItemDataAsset") or {}) do
+        if item:IsValid() then add("Rule "..safe_num(item,"SkillItemID",-1).." "..safe_text(item,"ItemName")) end
+    end
+    for _,name in ipairs({"FamDrinkReducesAlcohol","HalveFamAlcoholAstequila","RestrictTrickUse",
+        "MultiplyGlassAlcohol","MultiplyCostCoin","OverkillOnlyFinish","PlayerMaxDownUnlessStronger",
+        "LockRandomTrickType","ModifyDrinkDraw","SealRandomTricks"}) do
+        local key="FamSkillAbility_"..name
+        fields(key,StaticFindObject("/Script/Bacchus.Default__BCS_"..key))
+    end
+    local opened={}
+    for _,cup in ipairs(get_live_glasses()) do
+        if not cup.hidden and safe_bool(cup.actor,"bIsOpenedToPlayer",false) then
+            local d=cup.data
+            table.insert(opened,string.format("opened default=%d alcohol=%d blessed=%d effect=%s final=%d result=%d",
+                d.DefaultAlcohol,d.Alcohol,game:GetBlessedAlcohol(d),tostring(cup.actor.EffectToDrink.Multiplier),
+                d.FinalAlcohol,d.ResultAlcohol))
+        end
+    end
+    table.sort(opened)
+    for _,s in ipairs(opened) do add(s) end
+end
+
 function dump_route_b_probe()
     local lines = {"=== PukeyStateBridge 后台直连托管 probe (v26) ===", os.date(), ""}
     local seen = {}
@@ -72,6 +122,8 @@ function dump_route_b_probe()
         table.insert(lines, "Challenge save = "..tostring(prog:DoesChallengeSaveExist()))
     end)
     section("Fam rules", function()
+        local game=FindFirstOf("BCS_MainGameSubsystem")
+        if game and game:IsValid() and game.bIsGamePhase then probe_fam_rules(lines,game) end
         for _, item in ipairs(FindAllOf("BCS_FamSkillItemDataAsset") or {}) do
             if item:IsValid() then
                 dump_functions(lines, item:GetClass(),seen,item)

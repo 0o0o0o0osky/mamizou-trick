@@ -1,5 +1,7 @@
-import { drinkOffset } from '../rules/cards.ts'
+import { blessingFactor, drinkOffset, effectiveCard } from '../rules/cards.ts'
 import { drinkAmount } from '../rules/engine.ts'
+import { astaquilaActivation, bonusFactor, famRuleIds, hasRule, trickCost } from '../rules/fam.ts'
+import { burstFight } from './combo.ts'
 import type { ChoiceScreenMeta, GameState, StrategyMode } from '../rules/types.ts'
 
 const finishers = new Set(['DEVIL_BLESSING', 'DOUBLE_DRINK', 'BELL_OF_CONFUSION', 'HEAVEN_HELL'])
@@ -21,10 +23,14 @@ export function adviseFamRuleChoice(
   const accept = (reason: string) => ({ decision: 'ACCEPT_FAM_RULE' as const, cost, reason })
   if (meta?.screen !== 'FAM_RULE' || meta.canReroll === false || (meta.rerolledCount ?? 0) >= 1
     || cost > state.coins || (mode !== 'PUSH_WIN' && mode !== 'SHOWTIME')) return accept('接受当前混沌规则')
-  const rules = [...(state.famRules ?? []), ...(state.modifiers ?? []).map(m => m.id)]
-  if (rules.includes('double-bonus')) return accept('保留有利双倍加成规则')
+  const offers = state.suggestedFamSkillIds?.map(id => famRuleIds[id]) ?? state.famRules
+  const rules = offers ?? (state.modifiers ?? []).map(m => m.id)
+  const danger = new Set(['incoming+2', ...[8,9,12,13,14,15,16,17,18,19].map(id => famRuleIds[id])])
+  const dangerous = rules.some(id => danger.has(id)) || (rules.includes('astaquila') &&
+    astaquilaActivation(state.goddess).goddess.drunkenness < state.goddess.drunkenness)
+  if (!dangerous && rules.some(id => ['double-bonus', 'triple-bonus', 'water-chaser', 'inferno-seven'].includes(id)))
+    return accept('保留倍率、低度水或特殊酒加成')
   if (cost === 0) return { decision: 'REROLL_FAM_RULE', cost, reason: '免费更换混沌规则' }
-  const dangerous = rules.some(id => ['incoming+2','seal','trick-cost','blind','restriction'].includes(id))
   const limit = state.coins >= 800 ? 300 : state.coins >= 500 ? 200 : state.coins >= 400 ? 120 : 25
   if (dangerous && cost <= Math.min(limit, state.coins - coinReserve(state, mode))) {
     return { decision: 'REROLL_FAM_RULE', cost, reason: `花 ${cost} 币更换不利规则` }
@@ -64,7 +70,7 @@ export function adviseDrinkDeckChoice(
   const maxAlc = Math.max(...pool)
   const avgAlc = pool.reduce((a, b) => a + b, 0) / pool.length
   const lethalCount = pool.filter(v => v >= effectiveRoom).length
-  const cards = new Set(state.hand.filter(c => c.usable !== false).map(c => c.id))
+  const cards = new Set(state.hand.filter(c => !c.locked && c.usable !== false && state.coins >= trickCost(state)).map(c => c.id))
   const scout = cards.has('INSPECT') || cards.has('BELL_OF_CONFUSION') || cards.has('BREAK_CUP')
   const hasWeaponizeOrScout = scout || cards.has('DEVIL_BLESSING')
     || (cards.has('DOUBLE_DRINK') && minAlc * 2 < effectiveRoom)
@@ -75,9 +81,41 @@ export function adviseDrinkDeckChoice(
   const count = meta?.rerolledCount ?? 0
   const budget = Math.max(0, state.coins - coinReserve(state, mode))
   const goddessRoom = state.goddess.maxDrunkenness - state.goddess.drunkenness
-  const factor = state.modifiers?.some(m => m.id === 'double-bonus') ? 2 : 1
+  const factor = state.famParams?.glassAlcoholApplied ? 1 : hasRule(state, 'double-bonus') ? 2 : bonusFactor(state)
   const goddessFirst = state.turn === 'GODDESS'
   const shelf = meta?.screen === 'DRINK_DECK'
+  if (shelf && hasRule(state, famRuleIds[13]) && goal !== 'LOSS' && goal !== 'OVERDRUNK_LOSS') {
+    const lethal = pool.every((v, i) => drinkAmount(state, 'PLAYER', i, v) >= state.player.maxDrunkenness - state.player.drunkenness)
+    if (lethal || (minAlc > 1 && count < 2 && cost <= Math.min(25, budget)))
+      return reroll('恶魔谕令生效，寻找水或低度酒')
+    return keep('恶魔谕令下烈酒会降低梵的醉意，保留低度酒或省币')
+  }
+  if (state.challengeActive && shelf && !goddessFirst && mode === 'PUSH_WIN') {
+    // One glass per actor. Spend on lethal shelves, otherwise keep the
+    // reserve for capacity and LP, especially in the opening rounds.
+    const room = state.player.maxDrunkenness - state.player.drunkenness
+    const intake = pool.map((v,i) => drinkAmount(state, 'PLAYER', i, v))
+    if (intake.every(n => n >= room)) return reroll('全部酒杯均致死，立即换酒')
+    if (intake.some(n => n >= room) && !cards.has('BREAK_CUP') && !cards.has('INSPECT')
+      && cost <= (state.candles <= 1 ? 65 : 35)) return reroll('避免挑战模式盲饮致死')
+    if (state.coins - cost < 90) return keep('为挑战模式保留酒量升级费用')
+  }
+  if (mode === 'PUSH_WIN' && shelf && (!goal || goal === 'WIN') && burstFight(state)
+    && count < 2 && cost <= 35 && goddessRoom > factor * maxAlc && !meta.hasBlessingDrink) {
+    const boost = cards.has('DEVIL_BLESSING') && state.player.drunkenness >= 10
+    const control = goddessFirst || cards.has('DOUBLE_DRINK') || cards.has('BELL_OF_CONFUSION')
+    const ceiling = state.hand.reduce((v, c) => boost && c.id === 'DEVIL_BLESSING' && c.usable !== false
+      ? Math.min(99, v * blessingFactor(effectiveCard(state, c))) : v, maxAlc)
+    const canFinish = control && ceiling * factor >= goddessRoom
+    // Fam takes two draws when she opens. On our own opener, only chase
+    // a stronger shelf with room to take two drinks and unlock the stack.
+    if (!canFinish && ((goddessFirst && avgAlc < 7 && effectiveRoom > 5)
+      || (!goddessFirst && count === 0 && avgAlc < 5 && effectiveRoom > 16)
+      || (boost && control && maxAlc < 5 && effectiveRoom > 9)))
+      return reroll('换取可叠加祝福的烈酒')
+    if (!goddessFirst && avgAlc > 11 && !mitigate && !(boost && control) && !cards.has('BELL_OF_CONFUSION'))
+      return reroll('避开高消耗起手，保留爆发空间')
+  }
   if (mode === 'SHOWTIME' && (!meta?.screen || shelf) && (!goal || goal === 'OVERKILL')) {
     const room = state.player.maxDrunkenness - state.player.drunkenness
     const safe = pool.every((v, i) => drinkAmount(state, 'PLAYER', i, v) < room)
@@ -89,11 +127,13 @@ export function adviseDrinkDeckChoice(
     if (safe && meta?.hasBlessingDrink) return keep('保留可抽到恶魔祝福的酒单')
     if (shelf && !goal && !goddessFirst && !safe && !cards.has('INSPECT') && !cards.has('BREAK_CUP')
       && count < 2 && cost <= 35) return reroll('避免盲饮致死，保住本轮进度')
-    // With the Goddess drawing first there is no setup drink to pay.
-    // Keep at least the price of one more basic reroll in reserve.
-    if (shelf && !goal && goddessFirst && need <= 18 && maxAlc < need && room >= 10 && count < 2
-      && cost <= Math.min(35, state.coins - 15) && (state.round ?? 1) >= 4)
-      return reroll('女神先饮，换烈酒争取超醉收尾')
+    // A normal knockout on the opening draw ends our chance to set up +10.
+    // Spend the reserve only if that can happen before we get a turn.
+    if (shelf && !goal && goddessFirst && need <= 18 && maxAlc < need && room >= 10 && count < 2 && cost <= 35) {
+      const ordinaryFinish = maxAlc * factor >= goddessRoom
+      const canSpare = (state.round ?? 1) >= 4 && state.coins - cost >= 15
+      if (ordinaryFinish || canSpare) return reroll('女神先饮，换烈酒争取超醉收尾')
+    }
     // Without a confirmed shelf (manual advice), require extra headroom
     // and don't count on playing a multiplier before the first draw.
     const canChase = shelf ? goal || cost === 0 || finishing || state.coins >= 150
@@ -110,7 +150,31 @@ export function adviseDrinkDeckChoice(
     const room = state.player.maxDrunkenness - state.player.drunkenness
     const intake = pool.map((v, i) => drinkAmount(state, 'PLAYER', i, v)).sort((a,b) => a-b)
     const low = intake[0], high = intake.at(-1)!
+    // Mid-match, an ordinary three-cup deal makes us drink twice. Even a
+    // perfect reveal cannot save a pair whose two lowest intakes are lethal.
+    if (!goal && mode === 'PUSH_WIN' && state.player.drunkenness > 0 && intake.length === 3
+      && low + intake[1] >= room && factor === 1 && goddessRoom > maxAlc
+      && !cards.has('BREAK_CUP') && !cards.has('BELL_OF_CONFUSION') && !mitigate
+      && count < 2 && cost <= 35)
+      return reroll('两杯最低醉意之和仍致死，换酒自救')
     if (goal === 'LOSS') return keep('保留酒单，完成落败路线')
+    if (goal === 'COOL_OFF') {
+      const cap = state.player.maxDrunkenness
+      if (low >= room && !(cards.has('COOL_OFF') && state.player.drunkenness >= 2)
+        && !cards.has('BREAK_CUP') && !cards.has('HEAVEN_HELL')) return reroll('避开必败酒单，保留冷静机会')
+      // With three capacity only a gauge of two activates rank one.
+      // Save paid changes for the final two cuts, including the shelf
+      // that will still be on the table after the penultimate Cool Off.
+      const needTwo = cap === 3 && state.player.drunkenness < 2 &&
+        !intake.some(v => state.player.drunkenness + v === 2)
+      if (cap <= 6 && (high >= cap || needTwo) && cost <= 65 && count < 3)
+        return reroll('寻找能发动冷静的低度酒')
+      if (high >= room && !cards.has('INSPECT') && !cards.has('COOL_OFF') && cost === 0)
+        return reroll('免费更换危险酒单')
+      if (avgAlc > 9 && cost <= 15 && !meta.hasResetDrink && state.coins >= 100)
+        return reroll('避开烈酒，延长冷静抽牌机会')
+      return keep('保留利维坦或为最后两次冷静省币')
+    }
     if (goal === 'OVERDRUNK_LOSS') {
       if (high >= room + 10) return keep('保留可达超醉线的酒')
       const boost = cards.has('DEVIL_BLESSING') && state.player.drunkenness >= 10
@@ -132,8 +196,6 @@ export function adviseDrinkDeckChoice(
       if (room <= 18 && (high < room - 4 || low >= room || (high >= room && !cards.has('INSPECT'))))
         return reroll('寻找可安全进入呕吐之吻区间的酒')
     }
-    if (goal === 'COOL_OFF' && high >= room && !cards.has('BREAK_CUP')
-      && cost <= 35 && count < 3) return reroll('寻找可安全抽牌的低度酒')
     if (goal === 'OVERKILL' && goddessRoom <= 18 * factor && count < 3 && cost <= Math.min(65, budget)) {
       const need = (goddessRoom + 10) / factor
       const combo = cards.has('DEVIL_BLESSING') || cards.has('BELL_OF_CONFUSION')
@@ -158,7 +220,7 @@ export function adviseDrinkDeckChoice(
     const limit = rich ? 200 : state.coins >= 500 ? 120 : 65
     const room = state.player.maxDrunkenness - state.player.drunkenness
     const intake = pool.map((v, i) => drinkAmount(state, 'PLAYER', i, v)).sort((a, b) => a - b)
-    const combo = cards.has('DEVIL_BLESSING') && cards.has('DOUBLE_DRINK')
+    const combo = cards.has('DEVIL_BLESSING') && cards.has('DOUBLE_DRINK') && state.coins - cost >= 2 * trickCost(state)
     const pair = intake.length === 3 && intake[0] + intake[1] < room
     const scoutable = cards.has('INSPECT') || cards.has('BREAK_CUP')
     const tight = effectiveRoom <= Math.max(6, state.player.maxDrunkenness * 0.2)

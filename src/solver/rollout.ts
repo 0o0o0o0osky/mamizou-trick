@@ -1,10 +1,12 @@
 import { COIN_CAP, drinkAmount, getCupValueDistribution } from '../rules/engine.ts'
 import { reserveCooling } from './strategies.ts'
+import { drinkActor } from '../rules/fam.ts'
 import type { AchievementGoal, Action, GameState } from '../rules/types.ts'
 import type { StrategyPlugin } from './strategies.ts'
 
 /** A hidden cup is only certainly lethal if every public outcome knocks us out. */
 export function hasSurvivableDrink(state: GameState, actions: readonly Action[]) {
+  if (drinkActor(state, 'PLAYER') === 'GODDESS') return actions.some(a => a.type === 'DRINK')
   const room = state.player.maxDrunkenness - state.player.drunkenness
   return actions.some(a => a.type === 'DRINK' && getCupValueDistribution(state, a.cupIndex)
     .some(o => o.probability > 0 && drinkAmount(state, 'PLAYER', a.cupIndex, o.value) < room))
@@ -24,7 +26,8 @@ export function rolloutChoice(
     const override = strategy.rolloutPriority?.(state, action, goal)
     if (override !== undefined) return override
     if (action.type === 'QUIT_TO_TITLE') return state.coins >= COIN_CAP ? Infinity : 0
-    if (action.type === 'DRINK') return room - intake[action.cupIndex]
+    if (action.type === 'DRINK') return drinkActor(state, 'PLAYER') === 'GODDESS'
+      ? drinkAmount(state, 'GODDESS', action.cupIndex, means[action.cupIndex]) : room - intake[action.cupIndex]
     if (reserveCooling(action, strategy.id, goal)) return emergency ? 1 : -Infinity
     const [a, b] = action.targets
     switch (action.cardId) {

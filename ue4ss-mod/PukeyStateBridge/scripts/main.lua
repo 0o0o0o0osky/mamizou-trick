@@ -7,12 +7,13 @@ if SELF_PATH == "" and debug and debug.getinfo then
 end
 local SCRIPTS_DIR = assert(SELF_PATH:match("^(.*)[/\\]"), "Missing bridge script path")
 local bridge = setmetatable({}, {__index = _G})
-for _, name in ipairs({"core", "cards", "glasses", "widgets", "state_export", "tricks", "retreat", "actions", "probe",
+for _, name in ipairs({"core", "cards", "glasses", "widgets", "fam", "state_export", "tricks", "retreat", "actions", "probe",
     "soul_offers", "search_explore", "outside_widgets", "ending_routes", "post_match", "progress"}) do
     dofile(SCRIPTS_DIR .. "/modules/" .. name .. ".lua")(bridge)
 end
 
 local hooks = _G.__PUKEY_HOOKED_CLASSES or {}
+local pulse = "/Script/UMG.Widget:InvalidateLayoutAndVolatility"
 local shared = "/Game/Bacchus/Art/UI/Common/WB_SharedDialogue.WB_SharedDialogue_C:Tick"
 local dialogue = "/Game/Bacchus/Art/UI/MainGame/WB_MainGame_DialogueText.WB_MainGame_DialogueText_C:Tick"
 local hand = "/Game/Bacchus/Art/UI/MainGame/BeforeStart/WB_MainGame_BeforeStart_V2.WB_MainGame_BeforeStart_V2_C:Tick"
@@ -69,7 +70,12 @@ local function game_tick(path, delta)
         end
         local raw = bridge.read_file(bridge.COMMAND_FILE) or ""
         local glasses, meta = bridge.export_live_state(diagnostics(raw) or false)
-        if glasses and not bridge.outside_poll(raw,glasses) then bridge.poll_route_b_command(glasses, meta, raw) end
+        if glasses then
+            if not bridge.outside_poll(raw,glasses) then bridge.poll_route_b_command(glasses, meta, raw) end
+        elseif bridge.outside_settings(raw) then
+            -- Boot may precede the subsystems needed to export state.
+            bridge.boot_poll()
+        end
     elseif elapsed - fast >= 0.08 then
         fast = elapsed
         local result = bridge.visible_widget("WB_CoinFlipResult_C", true)
@@ -112,9 +118,9 @@ local function discover()
     hook(shared, function(_, _, dt) dispatch(shared, dt) end)
     -- The hand overlay can occlude SharedDialogue. Its child uses this same text class.
     hook(dialogue, function(_, _, dt) dispatch(dialogue, dt) end)
+    hook(player, function(_, dt) dispatch(player, dt) end)
     if hooks[shared] then return end
     hook(hand, function(_, _, dt) dispatch(hand, dt) end)
-    if not hooks[hand] then hook(player, function(_, dt) dispatch(player, dt) end) end
 end
 
 _G.__PUKEY_HOOKED_CLASSES = hooks
@@ -122,47 +128,39 @@ _G.__PUKEY_BRIDGE, _G.__PUKEY_RUNTIME = bridge, bridge.runtime
 _G.__PUKEY_TICK, _G.__PUKEY_DISCOVER = game_tick, discover
 _G.__PUKEY_VERSION = BUILD
 
--- Before the title there is no shared dialogue tick. The intro has its own
--- start button and a single fade-out listener. Never replay a saved mailbox.
-if RegisterCustomEvent and not hooks.boot then
-    local function arm_widget(w)
-        if hooks.boot_seen or not IsInGameThread() or not w or not w:IsValid() then return end
-        if w:GetClass():GetFName():ToString()~="WB_Boot_C" then return end
-        hooks.boot_seen=true
-        local function enabled(arming)
-            local b=_G.__PUKEY_BRIDGE
-            return b.outside_settings(b.read_file(b.COMMAND_FILE),arming)
-        end
-        if not enabled(true) then return end
-        local path=w:GetClass():GetFullName():match("(/Game/.*)")..":RequestStart"
-        local start=os.clock()
-        hook(path,function(obj)
-            if not IsInGameThread() or hooks.boot_done or os.clock()-start<3 or not enabled() then return end
-            local intro=obj:get()
-            if intro:IsInViewport() and #intro.OnFinishFadeOut:GetBindings()==1 then
-                hooks.boot_done=true
-                intro.OnFinishFadeOut:Broadcast()
-            end
-        end)
-        if hooks[path] then
-            local system=StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-            system:K2_SetTimer(w,"RequestStart",6,false,false,0,0)
-        end
-    end
-    local function arm_boot(ctx)
-        if not hooks.boot_seen and IsInGameThread() then arm_widget(ctx:get()) end
-    end
-    RegisterCustomEvent("PreConstruct",arm_boot)
-    RegisterCustomEvent("RequestStart",arm_boot)
-    RegisterCustomEvent("OnLogoMovieFinished",arm_boot)
-    hooks.boot=true
-end
 hook(restart, function() _G.__PUKEY_DISCOVER() end)
 if not hooks.begin_play and RegisterBeginPlayPostHook then
     RegisterBeginPlayPostHook(function()
-        if not hooks[shared] or not hooks[dialogue] then _G.__PUKEY_DISCOVER() end
+        if not hooks[shared] or not hooks[dialogue] then
+            _G.__PUKEY_DISCOVER()
+        end
     end)
     hooks.begin_play = true
+end
+-- Neither menu implements Blueprint Tick. Use a world timer bound to the
+-- live widget, so polling stops with it even if the map is unloaded.
+if not hooks.menu and RegisterCustomEvent then
+    hook(pulse, function(ctx)
+        if not hooks.menu_address or not IsInGameThread() then return end
+        local w = ctx:get()
+        if w:GetAddress() ~= hooks.menu_address then return end
+        if w:IsInViewport() then
+            dispatch(pulse)
+        else
+            hooks.menu_address = nil
+            StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):K2_ClearTimer(w,"InvalidateLayoutAndVolatility")
+        end
+    end)
+    RegisterCustomEvent("PreConstruct", function(ctx)
+        if not IsInGameThread() or not hooks[pulse] then return end
+        local w = ctx:get()
+        local name = w:GetClass():GetFName():ToString()
+        if name ~= "WB_Boot_C" and name ~= "WB_Title_C" then return end
+        hooks.menu_address = w:GetAddress()
+        _G.__PUKEY_BRIDGE.log_msg("Menu " .. w:GetClass():GetFullName())
+        StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):K2_SetTimer(w,"InvalidateLayoutAndVolatility",0.25,true,false,0,0)
+    end)
+    hooks.menu = true
 end
 discover()
 bridge.log_msg("Loaded v26 build " .. BUILD)

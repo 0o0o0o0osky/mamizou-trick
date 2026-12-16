@@ -12,9 +12,16 @@ function setRetreat(value) {
 }
 let preference
 try { preference = localStorage.getItem('mamizou.retreatPolicy') } catch {}
+export function syncRetreat() {
+  const challenge = app.progress?.challengeActive || app.targetEnding === 11 ||
+    (app.outOfMatchMode === 'all_endings' && !app.targetEnding && app.progress?.targetEnding === 11)
+  const value = Object.hasOwn(app.copy.retreatHints, preference) ? preference : challenge ? 'last_candle' : 'off'
+  if (value !== app.options.retreatPolicy) setRetreat(value)
+}
 setRetreat(Object.hasOwn(app.copy.retreatHints, preference) ? preference : 'off')
 for (const btn of all('[data-retreat]')) btn.onclick = () => {
-  setRetreat(btn.dataset.retreat)
+  preference = btn.dataset.retreat
+  setRetreat(preference)
   try { localStorage.setItem('mamizou.retreatPolicy', app.options.retreatPolicy) } catch {}
   if (!app.standby) onChange()
 }
@@ -29,6 +36,7 @@ export function connectSettings(callback, syncOutside) {
     $('endingControl').hidden = app.outOfMatchMode !== 'all_endings'
     if ($('endingControl').hidden) $('endingTarget').value = ''
     app.targetEnding = Number($('endingTarget').value) || undefined
+    syncRetreat()
     if (app.autoPlay) {
       if (!app.standby) onChange()
       syncOutside()

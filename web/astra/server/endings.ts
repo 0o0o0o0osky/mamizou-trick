@@ -1,10 +1,15 @@
 import type { ActionEvaluation, GameState, SolverOptions } from '../../../src/api.ts'
-import { effectiveCard } from '../../../src/rules/cards.ts'
+import { effectiveCard, isDrinkStatus } from '../../../src/rules/cards.ts'
+import { drinkActor, famRuleIds, hasRule, trickCost } from '../../../src/rules/fam.ts'
 import { drinkAmount, getCupValueDistribution, getOutcomeProbabilities } from '../../../src/rules/engine.ts'
-import { rolloutPriority } from '../../../src/solver/combo.ts'
+import { reserveForKiss, rolloutPriority } from '../../../src/solver/combo.ts'
 import type { SolveRequest } from './solver.ts'
 
 const fragment = 'KEY_GODDESS_FRAGMENT'
+
+export function challengeMode(request: SolveRequest) {
+  return request.targetEnding === 11 || request.progress?.challengeActive === true
+}
 
 function multiplier(s: GameState, index: number) {
   const card = effectiveCard(s, s.hand[index])
@@ -15,16 +20,17 @@ function multiplier(s: GameState, index: number) {
 // choose by ID from the shelf after shuffling or from an unopened glass.
 export function skillDraw(request: SolveRequest, state: GameState) {
   const target = request.targetEnding
-  if (!request.progress || !target || request.progress.achievedEndings?.includes(target)) return -1
+  if (!target || request.progress?.achievedEndings?.includes(target)) return -1
   const room = state.player.maxDrunkenness - state.player.drunkenness
+  if (target === 6) return state.cups.findIndex((c, i) => c.drinkId === 100 && !c.consumed &&
+    c.knownValue !== null && drinkAmount(state, 'PLAYER', i, c.knownValue) < room)
+  if (!request.progress) return -1
   const kiss = wantedCard(request) === 'VOMIT_KISS' && !state.hand.some(c => c.id === 'VOMIT_KISS')
   const draw = (id: number) => state.cups.findIndex((c, i) => c.drinkId === id && !c.consumed && c.knownValue !== null
     && c.knownValue <= 5 && room - drinkAmount(state, 'PLAYER', i, c.knownValue) >= 12)
   // A safe pickup can carry into the following match, even at the finish.
   if (kiss && draw(70) >= 0) return draw(70)
   if (state.goddess.maxDrunkenness - state.goddess.drunkenness <= 10) return -1
-  // Leviathan (100) supplies Reset Shot, a possible redraw for cooling.
-  if (target === 6) return state.hand.some(c => c.id === 'COOL_OFF') ? -1 : draw(100)
   if (![2,3,4,5,7,9,10,11].includes(target) || state.hand.filter(c => c.id === 'DEVIL_BLESSING').length >= 2) return -1
   return draw(90)
 }
@@ -32,8 +38,8 @@ export function skillDraw(request: SolveRequest, state: GameState) {
 // In live campaign battles, ordinary cheers resolve one cup per actor.
 // The leftover glass during the draw animation is not another player turn.
 export function campaignTable(request: SolveRequest, state: GameState): GameState {
-  if (!request.progress || !request.targetEnding) return state
-  const hunt = request.targetEnding === 6 && !request.progress.achievedEndings?.includes(6)
+  const hunt = wantedCard(request) === 'COOL_OFF'
+  if (!hunt && (!request.progress || !request.targetEnding)) return state
   const plan = endingPlan(request, state)
   const room = plan.mode === 'SHOWTIME'
   const trip = plan.goal?.score === tripScore
@@ -42,6 +48,9 @@ export function campaignTable(request: SolveRequest, state: GameState): GameStat
   return { ...state, modifiers: [...(state.modifiers ?? []), {
     id: 'campaign-cheers',
     allowsAction(s, a) {
+      if (drinkActor(s, 'PLAYER') === 'GODDESS' || hasRule(s, famRuleIds[13]) || hasRule(s, famRuleIds[17]))
+        return a.type !== 'PLAY_CARD' || a.cardId !== 'VOMIT_KISS' ||
+          (s.player.maxDrunkenness - s.player.drunkenness <= 4 && !toilet && !trip && request.targetEnding !== 8)
       // Opened glasses lose their multiplier metadata in the bridge.
       // A visible high glass (or a pending multiplier) is never a setup
       // drink if a guaranteed smaller safe single is available.
@@ -63,8 +72,13 @@ export function campaignTable(request: SolveRequest, state: GameState): GameStat
       if (toilet && !trip && a.type === 'PLAY_CARD' && a.cardId !== 'INSPECT') return false
       // The live predicate reads AlcoholMax <= 0, not the count in the
       // rule asset. At lower rank the permanent penalty is largest.
-      if (hunt && a.type === 'PLAY_CARD' && a.cardId === 'DOUBLE_DRINK'
-        && s.player.drunkenness >= 10 && s.hand.some(c => c.id === 'COOL_OFF')) return false
+      if (hunt && a.type === 'PLAY_CARD') {
+        if (['DEVIL_BLESSING', 'DOUBLE_DRINK', 'BELL_OF_CONFUSION', 'VOMIT_KISS'].includes(a.cardId)) return false
+        if (a.cardId === 'HEAVEN_HELL' && a.targets[1] === 1) return false
+        if (a.cardId === 'RESET_SHOT') return !s.hand.some(c => c.id === 'COOL_OFF')
+          && s.hand.some((c, i) => i !== a.handIndex && !isDrinkStatus(c))
+      }
+      if (fragmentHunt && reserveForKiss(s, a)) return false
       if (a.type === 'PLAY_CARD' && a.cardId === 'VOMIT_KISS') {
         const gap = s.player.maxDrunkenness - s.player.drunkenness
         return gap >= 1 && gap <= 4 && !toilet && !trip && request.targetEnding !== 8
@@ -105,7 +119,6 @@ export function campaignTable(request: SolveRequest, state: GameState): GameStat
       if (a.type !== 'PLAY_CARD' || a.cardId !== 'RESET_SHOT') return true
       if (room && !fragmentHunt && s.hand.length >= 3 && !s.hand.some(c => c.id === 'DEVIL_BLESSING')
         && s.cups.every(c => c.knownValue === null && !c.multiplier)) return true
-      if (hunt) return s.hand.length >= 2 && !s.hand.some(c => c.id === 'COOL_OFF')
       if (wantedCard(request) === 'VOMIT_KISS' && s.hand.length >= 4
         && !s.hand.some(c => c.id === 'VOMIT_KISS') && s.cups.every(c => c.knownValue === null && !c.multiplier)) return true
       return rolloutPriority(s, a) !== -1000 && !s.hand.some(c => c.id === wantedCard(request))
@@ -118,8 +131,10 @@ export function campaignTable(request: SolveRequest, state: GameState): GameStat
         return { ...s, kiss: true, cardPhaseEnded: true }
       }
       if (s.kiss && a.type === 'DRINK' && s.turn === 'GODDESS') {
-        const amount = Math.max(0, s.cups[a.cupIndex].knownValue ?? 0)
-        return { ...s, kiss: false, goddess: { ...s.goddess, drunkenness: s.goddess.drunkenness + amount } }
+        if (drinkActor(s, 'PLAYER') === 'GODDESS') return { ...s, kiss: false }
+        const proof = Math.max(0, s.cups[a.cupIndex].knownValue ?? 0)
+        const amount = drinkAmount(s, 'GODDESS', a.cupIndex, proof)
+        return { ...s, kiss: false, goddess: { ...s.goddess, drunkenness: Math.max(0, s.goddess.drunkenness + amount) } }
       }
       return a.type === 'DRINK' && s.turn === 'PLAYER'
         ? { ...s, cups: [], remainingPool: [] } : s
@@ -141,13 +156,15 @@ function tripScore(s: GameState) {
 function drawScore(s: GameState) {
   const room = s.player.maxDrunkenness - s.player.drunkenness
   if (room <= 0) return -100
-  if (s.goddess.drunkenness >= s.goddess.maxDrunkenness) return 0
+  if (s.goddess.drunkenness >= s.goddess.maxDrunkenness) return -20
   return 4 * s.hand.filter(c => c.id === 'COOL_OFF').length
     + 0.3 * Math.min(12, room) - 0.1 * Math.abs(s.player.drunkenness - 5)
     - Math.max(0, Math.min(8,s.player.maxDrunkenness - 2) - room)
 }
 
 export function endingPlan(request: SolveRequest, state: GameState): SolverOptions {
+  if (challengeMode(request)) return { mode: 'PUSH_WIN', adaptive: true,
+    retreatPolicy: request.retreatPolicy ?? request.options?.retreatPolicy ?? 'last_candle' }
   const { targetEnding: target, progress } = request
   if (!target || progress?.achievedEndings?.includes(target)) return {}
   const safeLoss = state.candles > 0
@@ -167,7 +184,7 @@ export function endingPlan(request: SolveRequest, state: GameState): SolverOptio
   }
   if (target === 6) {
     return { mode: 'ACHIEVEMENT', goal: { cardWeights: { COOL_OFF: 50, RESET_SHOT: 0.5 },
-      winWeight: 12, overDrunkWeight: 0, score: drawScore } }
+      winWeight: 0, overDrunkWeight: 0, score: drawScore } }
   }
   // A room visit alone cannot earn the fragment. Give a held Kiss a
   // chance to activate before committing to the knockout.
@@ -181,6 +198,7 @@ export function endingPlan(request: SolveRequest, state: GameState): SolverOptio
 }
 
 export function wantedCard(request: SolveRequest) {
+  if (challengeMode(request)) return
   const id = request.targetEnding
   if (!id || request.progress?.achievedEndings?.includes(id)) return
   if (id === 6) return 'COOL_OFF'
@@ -189,10 +207,11 @@ export function wantedCard(request: SolveRequest) {
 }
 
 export function shelfGoal(request: SolveRequest, state: GameState) {
+  if (challengeMode(request)) return 'WIN'
+  if (wantedCard(request) === 'COOL_OFF') return 'COOL_OFF'
   const id = request.targetEnding
   if (!id || !request.progress || request.progress.achievedEndings?.includes(id)) return
   const plan = endingPlan(request, state)
-  if (id === 6) return 'COOL_OFF'
   if (wantedCard(request) === 'VOMIT_KISS') return 'FRAGMENT'
   if (plan.goal?.score === tripScore) return 'OVERDRUNK_LOSS'
   if (plan.mode === 'ACHIEVEMENT') return 'LOSS'
@@ -203,7 +222,7 @@ export function shelfGoal(request: SolveRequest, state: GameState) {
 // taking both other glasses. For the stair route take the boost ourselves.
 export function campaignPick(request: SolveRequest, s: GameState, rows: readonly ActionEvaluation[]) {
   const { progress, targetEnding: id } = request
-  if (!progress || !id || progress.achievedEndings?.includes(id) || s.kiss || !rows.length) return
+  if ((!progress && id !== 6) || !id || progress?.achievedEndings?.includes(id) || s.kiss || !rows.length || s.turn !== 'PLAYER') return
   const trip = id === 5 && s.candles > 0
   const gap = s.player.maxDrunkenness - s.player.drunkenness
   const remaining = s.goddess.maxDrunkenness - s.goddess.drunkenness
@@ -230,17 +249,48 @@ export function campaignPick(request: SolveRequest, s: GameState, rows: readonly
     return
   }
   if (id === 6) {
-    const cool = cards('COOL_OFF')[0]
+    const rank = (row: ActionEvaluation) => row.action.type === 'PLAY_CARD'
+      ? effectiveCard(s, s.hand[row.action.handIndex]).level ?? 1 : Infinity
+    const cool = cards('COOL_OFF').sort((a,b) => rank(a) - rank(b))[0]
     if (cool) return cool
-    // With a tiny remaining capacity, aim for an exact playable gauge.
-    if (s.player.maxDrunkenness <= 6) {
-      const safe = values.findIndex((v,j) => {
-        const amount = drinkAmount(s,'PLAYER',j,v)
-        return amount < gap && s.player.drunkenness + amount >= 2
-      })
-      if (safe >= 0) return drink(safe)
+    // A reset redraws every ordinary slot. Save small hands for another
+    // draw unless the next drink could end our opportunity to use it.
+    const reset = cards('RESET_SHOT')[0]
+    const slots = s.hand.filter(c => !isDrinkStatus(c)).length
+    const leviathan = skillDraw(request, s)
+    const drinks = rows.flatMap(row => {
+      if (row.action.type !== 'DRINK') return []
+      const j = row.action.cupIndex
+      let risk = 0, knockout = 0, intake = 0, ready = 0
+      for (const {state, probability} of getOutcomeProbabilities(s, row.action)) {
+        if (state.terminal === 'PLAYER_LOSS') { risk += probability; continue }
+        const gauge = state.player.drunkenness
+        intake += probability * gauge
+        if (gauge >= 2) ready += probability
+        // Condition the remaining public pool on this drink. Prefer a
+        // glass that leaves every possible reply below the knockout line.
+        const danger = state.cups.some((c,k) => !c.consumed && getCupValueDistribution(state,k)
+          .some(o => drinkAmount(state, 'GODDESS', k, o.value) >= remaining))
+        if (danger) knockout += probability
+      }
+      const score = 1000*risk + 100*knockout + intake - 10*ready - (j === leviathan ? 40 : 0)
+      return [{ row, risk, knockout, score }]
+    }).sort((a,b) => a.score - b.score)
+    const best = drinks[0]
+    if (!best) return reset
+    const danger = best.risk > 0 || best.knockout > 0
+    if (reset && (slots >= 6 || best.risk > 0 || gap <= 4)) return reset
+    if (best.risk > 0 || (leviathan < 0 && gap <= 3)) {
+      const scout = cards('INSPECT')[0]
+      if (scout) return scout
     }
-    return
+    if (danger) {
+      const water = cards('HEAVEN_HELL')[0]
+      if (water) return water
+      if (best.risk > 0) return cards('STIMULANT')[0] ?? cards('BREAK_CUP')[0] ?? best.row
+    }
+    if (gap <= 10 && (s.drinksThisRound ?? 0) >= 2 && cards('STIMULANT').length) return cards('STIMULANT')[0]
+    return best.row
   }
   // Leave amplified glasses for Fam. Time the fragment with ordinary
   // singles, using the worst possible intake for an unopened glass.
@@ -250,7 +300,7 @@ export function campaignPick(request: SolveRequest, s: GameState, rows: readonly
   if (cards('VOMIT_KISS').length && needFragment) {
     // Already in band: an amplified glass is safe only AFTER redirection.
     // Don't spend a trick-cost charge if it would lock the redirect.
-    const affordable = !s.modifiers?.some(m => m.id === 'trick-cost') || s.coins >= 60
+    const affordable = s.coins >= 2 * trickCost(s) && !s.famParams?.lockToFirstUsedSkillItemID
     if (affordable && high < remaining) {
       if (values.includes(NaN) && cards('INSPECT').length) return cards('INSPECT')[0]
       if (next > high && bless) return bless
@@ -307,6 +357,7 @@ export function campaignPick(request: SolveRequest, s: GameState, rows: readonly
     && s.hand.length >= 4 && cards('RESET_SHOT').length && !cards('BELL_OF_CONFUSION').length) {
     return cards('RESET_SHOT')[0]
   }
+  if (id === 11 && rows[0].winProb === 1) return
   if (![2,7,9,10,11].includes(id) || endingPlan(request,s).mode === 'ACHIEVEMENT') return
   if (s.cups.length !== 3 || s.cups.some(c => c.consumed)) return
   const unknown = Array.isArray(s.remainingPool) ? s.remainingPool : []

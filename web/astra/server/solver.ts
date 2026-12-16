@@ -1,10 +1,10 @@
-import { prepareCups, prepareHand } from '../../../src/bridge/stateWatcher.ts'
+import { prepareCups, prepareFam, prepareHand } from '../../../src/bridge/stateWatcher.ts'
 import { adviseOutOfMatchChoice, type UpgradeOption } from '../../../src/api.ts'
 import { adviseDrinkDeckChoice, adviseFamRuleChoice, resolveModifiers, solve } from '../../../src/api.ts'
 import type { Action, ActionEvaluation, BridgeSnapshot, ChoiceScreenMeta, GameState, OraclePayload, SolverOptions } from '../../../src/api.ts'
-import { getModifier } from '../../../src/rules/modifiers.ts'
+import { drinkActor, famRuleIds, hasRule } from '../../../src/rules/fam.ts'
 import { createHash } from 'node:crypto'
-import { campaignPick, campaignTable, endingPlan, shelfGoal, skillDraw, wantedCard } from './endings.ts'
+import { campaignPick, campaignTable, challengeMode, endingPlan, shelfGoal, skillDraw, wantedCard } from './endings.ts'
 
 export type SolveRequest = {
   state: NonNullable<BridgeSnapshot['state']>
@@ -20,7 +20,7 @@ export type SolveRequest = {
   ownedKeys?: string[]
 }
 
-export function upgradeAdvice(state: SolveRequest['state'], mode = 'PUSH_WIN') {
+export function upgradeAdvice(state: SolveRequest['state'], mode = 'PUSH_WIN', targetEnding?: number) {
   if (!Array.isArray(state?.hand)) throw new Error('缺少手牌数据')
   const { hand, coins = 0, candles = 0, round } = state
   const options: UpgradeOption[] = []
@@ -39,7 +39,7 @@ export function upgradeAdvice(state: SolveRequest['state'], mode = 'PUSH_WIN') {
   options.push({ kind: 'STAT_UPGRADE', stat: 'MAX_DRUNKENNESS', amount: 3 })
   if (candles < 3) options.push({ kind: 'STAT_UPGRADE', stat: 'CANDLES', amount: 1 })
   return adviseOutOfMatchChoice({
-    hand, coins, candles, round, mode, maxCandles: 3, maxDrunkenness: state.player?.maxDrunkenness ?? 30,
+    hand, coins, candles, round, mode, targetEnding, maxCandles: 3, maxDrunkenness: state.player?.maxDrunkenness ?? 30,
   }, options)
 }
 
@@ -52,9 +52,9 @@ function prepare(request: SolveRequest): GameState {
   const ids = new Set(request.modifiers ?? state.modifiers ?? [])
   // Some clients label suggested rules as modifiers. They have no active hooks yet.
   const suggested = new Set(state.famRules ?? [])
-  if (request.choiceMeta?.screen === 'FAM_RULE') {
-    for (const id of ['incoming+2', 'seal', 'trick-cost', 'blind', 'restriction', 'double-bonus']) {
-      if (!getModifier(id) && ids.delete(id)) suggested.add(id)
+  if (request.choiceMeta?.screen === 'FAM_RULE' && !state.famRules && !state.activeFamSkillIds) {
+    for (const id of ['incoming+2', ...Object.values(famRuleIds)]) {
+      if (ids.delete(id)) suggested.add(id)
     }
   }
   if (cardThresholds !== undefined) {
@@ -62,8 +62,8 @@ function prepare(request: SolveRequest): GameState {
     if (cardThresholds) ids.add('card-thresholds')
     else ids.delete('card-thresholds')
   }
-  const result = { ...state, candles: state.candles ?? 3, ...(suggested.size ? { famRules: [...suggested] } : {}),
-    hand: prepareHand(state.hand, request.choiceMeta?.screen), ...prepareCups(state, oracle), modifiers: resolveModifiers([...ids]) }
+  const result = { ...state, candles: state.candles ?? request.progress?.lp ?? 3, ...(suggested.size ? { famRules: [...suggested] } : {}),
+    hand: prepareHand(state.hand, request.choiceMeta?.screen), ...prepareCups(state, oracle), modifiers: resolveModifiers(prepareFam(state, [...ids])) }
   Reflect.deleteProperty(result, 'oracle')
   return result
 }
@@ -105,7 +105,11 @@ function turnHash(state: GameState) {
 
 
 export function solveRequest(request: SolveRequest) {
-  const state = campaignTable(request, prepare(request))
+  // An active challenge takes precedence over a queued story objective.
+  const challenge = challengeMode(request)
+  if (challenge) request = { ...request, targetEnding: 11 }
+  const board = prepare(request)
+  const state = campaignTable(request, challenge ? { ...board, challengeActive: true } : board)
   const options = { ...request.options, ...endingPlan(request, state) }
   const limits = { maxDepth: 32, rollouts: 16384, maxBranches: 1024, maxNodesPerAction: 100000 }
   for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
@@ -134,13 +138,14 @@ export function solveRequest(request: SolveRequest) {
   }
   // An ending may require a card the win-only evaluator would conserve.
   // Use only a legal candidate with the solver's own hand index and targets.
-  const hunt = request.targetEnding === 6
+  const hunt = wantedCard(request) === 'COOL_OFF'
   // On the three-room route let SHOWTIME save a scout or a forced
   // drink for a +10 finish instead of unconditionally playing it now.
   const saveCombo = mode === 'SHOWTIME' && request.targetEnding === 2
   const needsScout = request.progress && screen === 'BEFORE_START' && state.hand.some(c => c.id === 'INSPECT')
     && !saveCombo
     && state.cups.every(c => c.knownValue === null) && !hunt && result.bestAction?.type === 'DRINK'
+    && (!challenge || state.player.maxDrunkenness - state.player.drunkenness <= 15)
     && (result.rankedActions[0]?.winProb ?? 0) < 1
   // Below 10 the multiplier is locked. A safe opening pair also draws
   // another drink's skill and leaves the strongest glass for Fam.
@@ -148,33 +153,35 @@ export function solveRequest(request: SolveRequest) {
     && state.player.maxDrunkenness >= 35 && state.goddess.maxDrunkenness - state.goddess.drunkenness > 25
     && state.cups.length === 3 && state.cups.every(c => (c.multiplier ?? 1) === 1 && (c.knownValue ?? 0) <= 9)
     && Array.isArray(state.remainingPool) && state.remainingPool.every(v => v <= 9)
-  const drawPair = hunt && state.player.maxDrunkenness - state.player.drunkenness > 14
-    && state.goddess.maxDrunkenness - state.goddess.drunkenness > 8
-    && state.cups.every(c => (c.multiplier ?? 1) === 1 && (c.knownValue ?? 0) <= 5)
-    && Array.isArray(state.remainingPool) && state.remainingPool.every(v => v <= 5)
   const scoutPair = opening && state.hand.some(c => c.id === 'DOUBLE_DRINK')
     && state.cups.every(c => c.knownValue === null)
-  const wanted = [wantedCard(request), (needsScout || scoutPair) && 'INSPECT',
-    (opening || drawPair) && 'DOUBLE_DRINK']
+  const wanted = [!hunt && wantedCard(request), (needsScout || scoutPair) && 'INSPECT',
+    opening && 'DOUBLE_DRINK']
     .find(id => id && result.rankedActions.some(({ action }) => action.type === 'PLAY_CARD' && action.cardId === id))
-  if (wanted && screen === 'BEFORE_START' && result.bestAction?.type !== 'QUIT_TO_TITLE') {
+  // These campaign shortcuts presume that the selector drinks and that
+  // leaving the highest proof for Fam helps. Use actual search otherwise.
+  const standard = drinkActor(state, 'PLAYER') === 'PLAYER' && !hasRule(state, famRuleIds[13])
+    && !hasRule(state, famRuleIds[17]) && !hasRule(state, famRuleIds[14])
+  if (standard && wanted && screen === 'BEFORE_START' && result.bestAction?.type !== 'QUIT_TO_TITLE') {
     const rows = result.rankedActions
     const use = rows.find(row => row.action.type === 'PLAY_CARD' && row.action.cardId === wanted)
     if (use) result = { ...result, bestAction: use.action, rankedActions: [use, ...rows.filter(row => row !== use)] }
   }
-  if (result.bestAction?.type === 'DRINK' && !state.kiss) {
+  if (standard && result.bestAction?.type === 'DRINK' && !state.kiss) {
     const index = skillDraw(request, state)
     const rows = result.rankedActions
     const draw = rows.find(r => r.action.type === 'DRINK' && r.action.cupIndex === index)
-    if (draw && draw.winProb > 0) {
+    if (draw && draw.winProb > 0 && (!challenge || draw.winProb >= rows[0].winProb)) {
       drink = draw
       result = { ...result, bestAction: draw.action, rankedActions: [draw, ...rows.filter(r => r !== draw)] }
     }
   }
-  const pick = window && result.bestAction?.type !== 'QUIT_TO_TITLE' && campaignPick(request, state, result.rankedActions)
+  // A legal cooling cut resolves the capacity event before a forced drink.
+  const cooling = hunt && result.rankedActions.some(({action}) => action.type === 'PLAY_CARD' && action.cardId === 'COOL_OFF')
+  const pick = standard && window && (cooling || result.bestAction?.type !== 'QUIT_TO_TITLE') && campaignPick(request, state, result.rankedActions)
   if (pick) {
     if (pick.action.type === 'DRINK') drink = pick
-    result = { ...result, bestAction: pick.action, rankedActions: [pick, ...result.rankedActions.filter(r => r !== pick)] }
+    result = { ...result, retreatReason: undefined, bestAction: pick.action, rankedActions: [pick, ...result.rankedActions.filter(r => r !== pick)] }
   }
   const deckAdvice = adviseDrinkDeckChoice(state, mode, request.choiceMeta, shelfGoal(request, state))
   const famAdvice = adviseFamRuleChoice(state, mode, request.choiceMeta)

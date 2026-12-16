@@ -11,6 +11,7 @@ export type UpgradeOption = { readonly cost?: number } & (
 )
 
 export interface OutOfMatchContext {
+  readonly targetEnding?: number
   readonly coins: number
   readonly candles: number
   readonly maxCandles?: number
@@ -77,8 +78,12 @@ function evaluate(c: OutOfMatchContext, o: UpgradeOption): UpgradeAdvice {
       const { stat, amount } = o
       if (stat === 'CANDLES') {
         const gain = Math.max(0, Math.min(amount, (c.maxCandles ?? Infinity) - c.candles))
+        // Capacity pays off over many rounds. In the second half of a push,
+        // restore the spare retry while a win still funds the purchase.
+        const restore = c.mode === 'PUSH_WIN' && c.candles === 2 && c.round !== undefined
+          && c.totalRounds !== undefined && c.round >= c.totalRounds / 2 && c.round < c.totalRounds
         return advice(stat + ' ' + c.candles + ' → ' + (c.candles + gain),
-          gain === 0 ? 0 : c.candles <= 1 ? 150 : 35 + 5 * Math.min(gain, 4) + (c.candles === 2 ? 65 : 20) * pressure)
+          gain === 0 ? 0 : c.candles <= 1 || restore ? 150 : 35 + 5 * Math.min(gain, 4) + (c.candles === 2 ? 65 : 20) * pressure)
       }
       if (stat === 'MAX_DRUNKENNESS') {
         // Once capacity is healthy, retain one drink reroll for the next finish.
@@ -129,9 +134,25 @@ export function adviseOutOfMatchChoice(c: OutOfMatchContext, options: readonly U
   const policy = getUpgradePolicy(c.mode ?? 'PUSH_WIN')
   const ranked: UpgradeAdvice[] = []
   for (const option of options) {
+    if (c.targetEnding === 6 && (
+      (option.kind === 'UPGRADE_CARD' || option.kind === 'REMOVE_CARD') && option.cardId === 'COOL_OFF'
+      || option.kind === 'STAT_UPGRADE' && option.stat === 'MAX_DRUNKENNESS' && option.amount > 0
+    )) continue
+    // Save for permanent capacity instead of spending the next purchase
+    // on deleting a potential emergency save.
+    if (c.targetEnding === 11 && option.kind === 'REMOVE_CARD' && option.cardId === 'COOL_OFF') continue
     const cost = option.cost ?? 0
     if (!Number.isFinite(cost) || cost < 0 || !(cost <= c.coins)) continue
     const advice = evaluate(c, option)
+    if (c.targetEnding === 6 && option.kind === 'ACQUIRE_CARD') {
+      if (option.cardId === 'COOL_OFF') advice.score = 300 - (option.level ?? 1)
+      if (option.cardId === 'RESET_SHOT') advice.score = 200
+    }
+    if (c.targetEnding === 6 && option.kind === 'SOUL_TRICK') {
+      if (/^SOULS_(UNIQUE_ENVY0[1-4]|COMMON_ENVY05)$/.test(option.soulId)) advice.score = 400
+      if (/^SOULS_UNIQUE_(DAREKA|ICE)0[1-3]$/.test(option.soulId) || option.soulId === 'SOULS_COMMON_DRUNKARD01') continue
+      if (/^SOULS_UNIQUE_(CHARITY|FAITH|JUSTICE|COURAGE|ORDER|PRUDENCE|HOPE)01$/.test(option.soulId)) continue
+    }
     // At the coin cap, saving for another offer carries no extra weight.
     const base = advice.score - (c.coins >= 999 ? 0 : c.mode === 'FARM_COINS' ? 1.5 * cost : 10 * cost / Math.max(1, c.coins))
     const score = policy?.score(c, option, base) ?? base

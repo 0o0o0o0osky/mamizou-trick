@@ -1,4 +1,5 @@
 import { createRegistry } from '../registry.ts'
+import { clampProof, requiredAlcohol } from './fam.ts'
 import type { Actor, CardId, CardInstance, GameState, RuleModifier } from './types.ts'
 
 /** The engine resolves observations between steps and stops immediately on KO. */
@@ -66,7 +67,7 @@ export function effectiveCard(state: GameState, card: CardInstance): CardInstanc
   let level = card.effectiveLevel
   if (level === undefined && thresholds?.length) {
     level = Math.min(card.level ?? 1, thresholds.length)
-    while (level > 1 && state.player.drunkenness < rankMinimum(state, thresholds[level - 1])) level--
+    while (level > 1 && state.player.drunkenness < requiredAlcohol(state, rankMinimum(state, thresholds[level - 1]))) level--
   }
   return level === undefined ? card : { ...card, level }
 }
@@ -79,8 +80,9 @@ export const cardThresholds: RuleModifier = {
     const card = state.hand[action.handIndex]
     if (!card) return false
     const thresholds = getCard(action.cardId)?.levelThresholds
-    if (card.rankThresholds?.length) return state.player.drunkenness >= rankMinimum(state, card.rankThresholds[0])
-    const minimum = card.params?.threshold ?? (thresholds?.length ? atLevel(card, thresholds) : 0)
+    if (card.rankThresholds?.length) return state.player.drunkenness >= requiredAlcohol(state, rankMinimum(state, card.rankThresholds[0]))
+    // A bridge-supplied threshold already includes native restrictions.
+    const minimum = card.params?.threshold ?? requiredAlcohol(state, thresholds?.length ? atLevel(card, thresholds) : 0)
     return state.player.drunkenness >= minimum
   },
 }
@@ -124,17 +126,21 @@ registerCard('INSPECT', {
   },
 })
 
+export function blessingFactor(card: CardInstance) {
+  return Math.min(5, Math.max(2, card.params?.multiplier ?? atLevel(card, [2, 3, 4, 5])))
+}
+
 registerCard('DEVIL_BLESSING', {
   name: "恶魔的祝福 / Demon's Blessing",
   description: '恶魔的祝福 / Multiply one cup up to 99',
   levelThresholds: [10, 22, 34, 46],
   targets: state => availableCups(state).filter(i => state.cups[i].knownValue !== 99).map(i => [i]),
   effects: (_, card, [index]) => [state => {
-    const factor = Math.min(5, Math.max(2, card.params?.multiplier ?? atLevel(card, [2, 3, 4, 5])))
+      const factor = blessingFactor(card)
     const cup = state.cups[index]
     const boosted = cup.knownValue === null
       ? { ...cup, multiplier: (cup.multiplier ?? 1) * factor }
-      : { ...cup, knownValue: Math.min(99, cup.knownValue * factor) }
+      : { ...cup, knownValue: clampProof(cup.knownValue * factor) }
     return { ...state, cups: state.cups.with(index, boosted) }
   }],
 })
@@ -165,13 +171,17 @@ registerCard('DOUBLE_DRINK', {
   },
 })
 
+export function bellChance(card: CardInstance) {
+  return atLevel(card, [0.5, 0.7, 0.9, 1])
+}
+
 registerCard('BELL_OF_CONFUSION', {
   name: '错乱之钟 / Bell of Confusion',
   description: '错乱之钟 / Drink normally, then Fam may take both remaining cups',
   levelThresholds: [10, 22, 34, 46],
   endsCardPhase: true,
   targets: state => availableCups(state).length === 3 ? [[]] : [],
-  effects: (_, card) => [s => ({ ...s, bellChance: atLevel(card, [0.5, 0.7, 0.9, 1]) })],
+  effects: (_, card) => [s => ({ ...s, bellChance: bellChance(card) })],
 })
 
 registerCard('COOL_OFF', {
@@ -186,7 +196,7 @@ registerCard('COOL_OFF', {
       ...state,
       player: {
         ...player, maxDrunkenness,
-        drunkenness: Math.max(0, player.drunkenness - atLevel(card, [8, 8, 8, 10])),
+        drunkenness: Math.max(0, player.drunkenness - (state.famParams?.coolOffAlcoholOverride || atLevel(card, [8, 8, 8, 10]))),
         maxDrunkennessLost: (player.maxDrunkennessLost ?? 0) + player.maxDrunkenness - maxDrunkenness,
       },
     }

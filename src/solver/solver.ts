@@ -8,6 +8,7 @@ import type {
   SolverResult, StrategyMode, RetreatPolicy,
 } from '../rules/types.ts'
 import { transpositions } from './transpositions.ts'
+import { trickCost } from '../rules/fam.ts'
 import { rolloutPriority, showtimePriority } from './combo.ts'
 import { withRetreat } from './retreat.ts'
 import { formatReason, requireStrategy, reserveCooling } from './strategies.ts'
@@ -23,7 +24,31 @@ export interface SolverOptions {
   readonly maxBranches?: number
   readonly maxNodesPerAction?: number
   readonly rollouts?: number
+  /** Opt in to a bounded extension of the supplied depth and sample counts. */
+  readonly adaptive?: boolean
   readonly seed?: number
+}
+
+const comboPieces = new Set(['INSPECT', 'DEVIL_BLESSING', 'DOUBLE_DRINK', 'BELL_OF_CONFUSION'])
+
+function searchLimits(state: GameState, { maxDepth = 5, rollouts = 256, adaptive,
+  maxBranches = 48, maxNodesPerAction = 3000 }: SolverOptions) {
+  for (const limit of [maxDepth, maxBranches, maxNodesPerAction, rollouts]) {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Search limits must be positive integers')
+  }
+  if (adaptive === true && state.turn === 'PLAYER' && !state.cardPhaseEnded) {
+    const critical = state.player.maxDrunkenness - state.player.drunkenness <= 10
+    const cost = trickCost(state)
+    const pieces = Math.min(cost ? Math.floor(state.coins / cost) : Infinity,
+      state.hand.filter(c => !c.locked && c.usable !== false && comboPieces.has(c.id)).length)
+    if (critical || pieces >= 2) {
+      // Inspect, up to three boosts, Bell and both actors' drinks. Keep
+      // branch/node limits intact and use fixed counts for seeded replays.
+      if (maxDepth < 7) maxDepth = Math.min(7, maxDepth + 2)
+      if (rollouts < 384) rollouts = Math.min(384, rollouts + Math.ceil(rollouts / 2))
+    }
+  }
+  return { maxDepth, rollouts, maxBranches, maxNodesPerAction }
 }
 
 const baseline = createGoddessPolicy()
@@ -75,13 +100,8 @@ function drawIndex(probabilities: readonly number[], random: () => number): numb
 }
 
 export function solve(state: GameState, options: SolverOptions = {}): SolverResult {
-  const {
-    mode = 'PUSH_WIN', goal, maxDepth = 5, maxBranches = 48, maxNodesPerAction = 3000,
-    opponentPolicy = baseline, rollouts = 256, seed = 1,
-  } = options
-  for (const limit of [maxDepth, maxBranches, maxNodesPerAction, rollouts]) {
-    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Search limits must be positive integers')
-  }
+  const { mode = 'PUSH_WIN', goal, opponentPolicy = baseline, seed = 1 } = options
+  const { maxDepth, rollouts, maxBranches, maxNodesPerAction } = searchLimits(state, options)
   const policy = options.retreatPolicy
   if (policy !== undefined && !['off', 'last_candle', 'always'].includes(policy)) throw RangeError('Invalid retreatPolicy')
   const allowBank = policy !== 'off'

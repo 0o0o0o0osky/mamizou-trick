@@ -22,10 +22,10 @@ end
 -- trip is passable. The rear counter has a walkable gap on the positive X side.
 function search_waypoint(v,t,id)
     if room(v)~="bar" then return t end
-    -- Stay in the east aisle until clear of the table beside Armor.
-    if id==13 and v.X>360 and v.Y < -20 then return {X=450,Y=35,Z=165} end
     local back=v.Y < -197
     local behind=t.Y < -200 or id==2 or id==11
+    -- Stay in the east aisle until clear of the table beside Armor.
+    if not behind and v.X>360 and v.Y < -20 and t.X<350 then return {X=450,Y=35,Z=165} end
     if (behind~=back or (v.X>370 and v.Y < -80 and v.Y > -270)) then
         if v.X<395 then return {X=453,Y=back and -305 or 0,Z=165} end
         return {X=450,Y=behind and -302 or 0,Z=165}

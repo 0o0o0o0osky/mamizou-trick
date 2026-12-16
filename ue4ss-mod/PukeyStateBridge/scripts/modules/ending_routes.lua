@@ -7,8 +7,9 @@ end
 
 function ending_goal(mode,target,p,h)
     if mode~="all_endings" then return end
+    if p.IsInChallengeMode and p:IsInChallengeMode() then return 11 end
+    if target==6 and p.IsEndingAchieved and p:IsEndingAchieved(6) then return end
     if target then return target end
-    if p:IsInChallengeMode() then return 11 end
     if not p:IsEndingAchieved(7) and p:HasAcquiredTip(FName("PaintingMemo01")) then return 7 end
     if not p:IsEndingAchieved(3) then return 3 end
     if not p:IsEndingAchieved(8) then return 8 end
@@ -43,30 +44,50 @@ function story_index(labels,target,ice,fragment)
     return find("一决胜负|对决|胜负|继续比赛|继续对战|戻る|回到吧台|返回酒吧|勝負|Continue|继续游戏|没问题") or 1
 end
 
--- Only the final Chobi script creates both 30 and 40 with a live WaitSelectGlass.
+local function active_glass_choice()
+    for _,cmd in ipairs(FindAllOf("BCS_ChobiCommand_WaitSelectGlass") or {}) do
+        if valid(cmd) and valid(cmd.SelectionSubsystem) and #cmd.CandidateGlasses==2
+            and cmd.SelectionSubsystem:IsSelectionEnabled() then return true end
+    end
+end
+
 function final_pair(glasses)
     if #glasses~=2 then return end
     local byID={}
     for i,g in ipairs(glasses) do
         if not g.hidden then byID[safe_num(g.data,"DrinkID",-1)]=i end
     end
-    if byID[30] and byID[40] then return byID end
+    if not (byID[30] and byID[40]) then return end
+    local cmd=runtime.pending_cmd
+    if cmd and cmd.card_id=="DOUBLE_DRINK" then return end
+    local prog=FindFirstOf("BCS_PlayerProgressSubsystem")
+    if valid(prog) then
+        if prog.GetCurrentGameLevel and prog:GetCurrentGameLevel()<4 then return end
+        -- CS_Battle_Win offers the final glass before crediting the third win.
+        if prog.GetCurrentLevelWinCount and prog:GetCurrentLevelWinCount()<2 then return end
+    end
+    -- observe() only refreshes waiting_glass in all_endings mode.
+    local winning=false
+    for _,inst in ipairs(FindAllOf("CBS_ScriptInstance") or {}) do
+        if valid(inst) and valid(inst.CurrentCommand) then
+            local asset=inst.SourceAsset:Get()
+            local name=valid(asset) and asset:GetFName():ToString()
+            if name=="CS_Battle_Glass_Wait_Select" then return end
+            if name=="CS_Battle_Win" then winning=true end
+        end
+    end
+    if winning or active_glass_choice() then return byID end
 end
 
 function ending_glass(glasses,target,stable)
     local byID=final_pair(glasses)
-    if not byID then return end
-    for _,cmd in ipairs(FindAllOf("BCS_ChobiCommand_WaitSelectGlass") or {}) do
-        if valid(cmd) and valid(cmd.SelectionSubsystem) and #cmd.CandidateGlasses==2
-            and cmd.SelectionSubsystem:IsSelectionEnabled() then
-            local index=byID[target==10 and 40 or 30]
-            local actor=glasses[index].actor
-            if glass_can_select(actor) and stable("final"..actor:GetAddress(),0.65) then
-                select_glass(glasses,index,"最终选择")
-            end
-            return true
-        end
+    if not byID or not active_glass_choice() then return end
+    local index=byID[target==10 and 40 or 30]
+    local actor=glasses[index].actor
+    if glass_can_select(actor) and stable("final"..actor:GetAddress(),0.65) then
+        select_glass(glasses,index,"最终选择")
     end
+    return true
 end
 
 local keys={BP_EVE110_Key_Gold_C=true,BP_EVE110_Key_Silver_C=true,BP_EVE_GoddessFragment_C=true}

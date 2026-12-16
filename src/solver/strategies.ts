@@ -1,7 +1,9 @@
-import { rolloutPriority, showtimePriority } from './combo.ts'
+import { burstUtility } from './evaluator.ts'
+import { burstFight, rolloutPriority, showtimePriority } from './combo.ts'
 import { createRegistry } from '../registry.ts'
 import { drinkOffset, getCard, isDrinkStatus } from '../rules/cards.ts'
 import { drinkAmount } from '../rules/engine.ts'
+import { famRoom, trickCost } from '../rules/fam.ts'
 import { canBankCoins, coinsForOutcome, evaluateTerminal } from '../rules/settlement.ts'
 import type {
   AchievementGoal, Action, ActionEvaluation, Evaluation, GameState, StrategyMode,
@@ -40,6 +42,10 @@ export function requireStrategy(id: StrategyMode): StrategyPlugin {
   return strategy
 }
 
+function campaignWinProb(margin: number) {
+  return 1 / (1 + Math.exp(-margin / 12))
+}
+
 /** Use the original run capacity as the denominator. Cooling by less than the
  * permanent capacity cost must not look like an improvement in survival. */
 export function evaluatePosition(state: GameState): Omit<Evaluation, 'expectedValue'> {
@@ -52,11 +58,11 @@ export function evaluatePosition(state: GameState): Omit<Evaluation, 'expectedVa
     - Math.max(-7, Math.min(7, drinkOffset(state.hand.filter(c => (c.turnsLeft ?? 2) > 1)))) : 0
   const playerRoom = Math.max(0, player.maxDrunkenness - player.drunkenness + protection)
     / (player.maxDrunkenness + (player.maxDrunkennessLost ?? 0))
-  const goddessRoom = 1 - state.goddess.drunkenness / state.goddess.maxDrunkenness
+  const goddessRoom = 1 - state.goddess.drunkenness / (famRoom(state) + state.goddess.drunkenness)
   const margin = player.maxDrunkenness - player.drunkenness + protection
-    - (state.goddess.maxDrunkenness - state.goddess.drunkenness)
+    - famRoom(state)
   const winProb = !terminal ? state.round === undefined ? playerRoom / (playerRoom + goddessRoom)
-    : 1 / (1 + Math.exp(-margin / 12))
+    : campaignWinProb(margin)
     : Number(terminal === 'PLAYER_WIN' || terminal === 'PLAYER_WIN_OVERDRUNK')
   // Cap each payoff before taking expectations, especially near 999 coins.
   const expectedCoins = terminal
@@ -128,7 +134,8 @@ function frontierEdge(state: GameState) {
   if (evaluateTerminal(state)) return 0
   const held = new Set<string>()
   let edge = 0
-  for (const { id } of state.hand) {
+  for (const { id, locked } of state.hand) {
+    if (locked || state.coins < trickCost(state)) continue
     if (!['ICE_PICK', 'BREAK_CUP', 'BELL_OF_CONFUSION', 'HEAVEN_HELL', 'INSPECT',
       'DOUBLE_DRINK', 'DEVIL_BLESSING', 'RESET_SHOT'].includes(id)) continue
     edge += held.has(id) ? 0.002 : 0.014
@@ -149,11 +156,23 @@ registerStrategy({
   tieBreak: coolingPriority,
   evaluate(state) {
     const metrics = evaluatePosition(state)
+    if (!evaluateTerminal(state) && burstFight(state)) {
+      return { ...metrics, expectedValue: capacityFactor(state) * burstUtility(state) }
+    }
     const score = metrics.winProb + 0.01 * metrics.overDrunkProb + frontierEdge(state)
     return { ...metrics, expectedValue: capacityFactor(state) * (evaluateTerminal(state) ? score : Math.min(0.99, score)) }
   },
   formatReason: score => formatReason(score, '胜率 / win ' + (score.winProb * 100).toFixed(1) + '%'),
 })
+
+// A spare candle buys a fresh attempt with both gauges reset. Limit the
+// credit to the loss penalty so taking a sure loss cannot beat banking.
+function retryValue(state: GameState) {
+  if (state.candles <= 1 || state.coins <= 0 || state.terminal === 'QUIT_TO_TITLE') return 0
+  const { winCoins = 10, lossPenalty = 10 } = state.rewards ?? {}
+  const fresh = campaignWinProb(state.player.maxDrunkenness - state.goddess.maxDrunkenness)
+  return Math.max(0, Math.min(lossPenalty, fresh * winCoins - (1 - fresh) * lossPenalty))
+}
 
 registerStrategy({
   id: 'FARM_COINS',
@@ -169,11 +188,13 @@ registerStrategy({
       if (!bankingRisk(state)) return { ...metrics, expectedValue: -111 }
       if (state.round !== undefined && state.coins >= 750) return { ...metrics, expectedValue: 1100 }
     }
-    // Price a lost campaign candle separately from the actual coin payout.
     const campaign = state.round !== undefined
-    const risk = campaign && evaluateTerminal(state) === 'PLAYER_LOSS' ? 100 : 0
-    // A win also unlocks another round of farming. Taper this value as the bank fills.
-    const continuation = campaign ? Math.min(85, Math.max(0, (600 - state.coins) / 3)) * metrics.winProb : 0
+    // Keep the existing bank threshold and candle penalty when a retry
+    // has no upside. Only utility includes the value of another attempt.
+    const future = campaign ? Math.min(85, Math.max(0, (600 - state.coins) / 3)) : 0
+    const retry = future > 0 ? retryValue(state) : 0
+    const risk = campaign && retry === 0 && evaluateTerminal(state) === 'PLAYER_LOSS' ? 100 : 0
+    const continuation = future * metrics.winProb + retry * (1 - metrics.winProb)
     const expectedValue = metrics.expectedCoins + frontierEdge(state) * 100 - 10 * (1 - capacityFactor(state)) - risk + continuation
     if (allowBank && shouldOfferBank(state) && expectedValue <= state.coins) return bankValue(state)
     return { ...metrics, expectedValue }
@@ -198,6 +219,7 @@ function showtimeSetup(state: GameState, roomGoal: boolean) {
   const close = Math.max(0, 1 - remaining / 10)
   let blessings = 0, force = false, inspect = false
   for (const card of state.hand) {
+    if (card.locked || state.coins < trickCost(state)) continue
     if (card.id === 'DEVIL_BLESSING') blessings++
     if (card.id === 'DOUBLE_DRINK' || card.id === 'BELL_OF_CONFUSION') force = true
     if (card.id === 'INSPECT') inspect = true

@@ -58,6 +58,7 @@ end
 
 local function live_fields(prog, mgs, item, library, window)
     local fields = ""
+    if safe_bool(item,"bIsSealed",false) then fields=', "locked": true' end
     if library and library:IsValid() then
         local ok, rank = quiet_try(function() return library:GetEffectiveTrickRank(mgs, item) end)
         local read, threshold = quiet_try(function() return library:GetEffectiveTrickRequiredAlcohol(mgs, item) end)
@@ -98,7 +99,9 @@ function collect_live_hand(prog, items, include_unknown, mgs, window)
                 if items then
                     table.insert(items, {item = item, id = cid or ("unknown:" .. sid), rank = rank})
                 end
-                if cid then
+                if mgs and safe_bool(item,"bIsFaceDown",false) then
+                    table.insert(entries,'{"id":"FACE_DOWN","locked":true,"usable":false}')
+                elseif cid then
                     local fields = mgs and not strength and live_fields(prog, mgs, item, library, window) or ""
                     table.insert(entries, string.format('{"id": "%s", "level": %d%s}', cid, rank, fields))
                 end
@@ -119,6 +122,7 @@ local keep_value = {
 function discard_value(entry, copies, mode)
     local id, rank = entry.id, entry.rank
     if outside_ending()==6 and id=="COOL_OFF" then return 1000 end
+    if outside_ending()==6 and id=="RESET_SHOT" then return 900 end
     if ({[9]=true,[10]=true})[outside_ending()] and id=="VOMIT_KISS" then return 200 end
     if mode ~= "ACHIEVEMENT" and id == "COOL_OFF" then return -1000 end
     local curve = keep_value[id]

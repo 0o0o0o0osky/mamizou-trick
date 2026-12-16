@@ -55,6 +55,76 @@ test('all three curses require explicit target 4 and normal offers use the effec
   `)
 })
 
+test('all 54 soul IDs have explicit ranks and only the route can elevate situational offers', () => {
+  simulate(`
+    local function rank(id,target) return soul_priority("SOULS_"..id,"all_endings",target) end
+    local count=0
+    local function check(id)
+        assert(rank(id,4),id)
+        count=count+1
+    end
+    for _,series in ipairs({"GREED","SLOTH","PRIDE","WRATH","GLUTTONY","LUST","ENVY"}) do
+        for n=1,4 do check("UNIQUE_"..series.."0"..n) end
+        check("COMMON_"..series.."05")
+    end
+    for _,name in ipairs({"BLESSED","MISER","REJECTION","DRUNKARD"}) do check("COMMON_"..name.."01") end
+    for _,name in ipairs({"CHARITY","COURAGE","FAITH","HOPE","JUSTICE","ORDER","PRUDENCE"}) do
+        check("UNIQUE_"..name.."01")
+        assert(rank("UNIQUE_"..name.."01")>rank("COMMON_DRUNKARD01"))
+    end
+    for i=1,3 do check("UNIQUE_DAREKA0"..i) check("UNIQUE_ICE0"..i) end
+    check("SPECIAL_SILVER01")
+    check("SPECIAL_GOLD01")
+    assert(count==54 and not rank("UNIQUE_DAREKA04") and not rank("UNIQUE_HOPE02"))
+    assert(rank("UNIQUE_GREED01")>rank("COMMON_GREED05"))
+    assert(rank("UNIQUE_SLOTH02")>rank("UNIQUE_WRATH03"))
+    assert(rank("UNIQUE_PRIDE01")>rank("UNIQUE_ENVY01"))
+    assert(rank("COMMON_REJECTION01")>rank("UNIQUE_ENVY04"))
+    assert(not rank("UNIQUE_DAREKA01",6) and not rank("UNIQUE_HOPE01",6) and not rank("COMMON_DRUNKARD01",6))
+    assert(rank("UNIQUE_ENVY01",6)>rank("SPECIAL_GOLD01",6))
+    assert(rank("COMMON_ENVY05",6)>rank("COMMON_BLESSED01",6))
+    assert(not rank("UNIQUE_GREED01",6))
+    assert(rank("UNIQUE_ENVY01",6)>rank("UNIQUE_GREED02",6))
+    return "ok"
+  `)
+})
+
+test('offers shift from income to capacity and rerolls, and stop chasing Kiss after the fragment', () => {
+  simulate(`
+    local cash,level,fragment,challenge=150,1,false,false
+    FName=function(id) return id end
+    local h=object({CanAcquireSoul=yes,GetEffectiveRequiredCoin=function() return 50 end,
+        HasKeyItem=function() return fragment end})
+    progress.GetCoin=function() return cash end
+    progress.GetCurrentGameLevel=function() return level end
+    progress.IsInChallengeMode=function() return challenge end
+    local function rank(id,target)
+        return offer_rank(h,progress,object({SoulID="SOULS_"..id,bIsEnabled=true}),
+            {mode="all_endings",target=target})
+    end
+    assert(rank("COMMON_MISER01")>rank("COMMON_REJECTION01"))
+    local early=rank("UNIQUE_FAITH01")
+    level=4
+    assert(rank("COMMON_REJECTION01")>rank("COMMON_MISER01"))
+    assert(rank("UNIQUE_FAITH01")>early)
+    level,challenge=1,true
+    assert(rank("UNIQUE_FAITH01")>early)
+    challenge,cash=false,950
+    assert(rank("COMMON_MISER01")<rank("COMMON_BLESSED01"))
+    for _,target in ipairs({9,10}) do
+        fragment=false
+        assert(rank("UNIQUE_LUST01",target)>rank("UNIQUE_GREED01",target))
+        assert(rank("COMMON_LUST05",target)>rank("UNIQUE_GREED01",target))
+        fragment=true
+        assert(rank("UNIQUE_LUST01",target)<rank("UNIQUE_GREED01",target))
+    end
+    assert(not offer_rank(h,progress,object({SoulID="SOULS_UNIQUE_GREED01",bIsEnabled=false}),{}))
+    h.CanAcquireSoul=function() return false end
+    assert(not rank("UNIQUE_LUST01",9))
+    return "ok"
+  `)
+})
+
 test('Chobi branches check door eligibility, fragments and final choices', () => {
   simulate(`
     local labels={"想继续","想开门","想封闭地狱","继续探索"}
@@ -77,7 +147,9 @@ test('navigation rounds the east side of the bar and avoids a cross-wall vector'
     assert(search_waypoint({X=420,Y=0,Z=96},endPoint,2).Y < -270)
     assert(search_waypoint({X=440,Y=-301,Z=96},endPoint,2)==endPoint)
     local book={X=305,Y=-112,Z=179}
-    assert(search_waypoint({X=424,Y=-268,Z=96},book,5).Y==0)
+    assert(search_waypoint({X=424,Y=-268,Z=96},book,5).Y==35)
+    local paintingRight=search_waypoint({X=454,Y=-79,Z=96},{X=-280,Y=120,Z=165},7)
+    assert(paintingRight.X==450 and paintingRight.Y==35 and paintingRight.Z==165)
     local stool={X=7,Y=-150,Z=153}
     local clear=search_waypoint({X=454,Y=-79,Z=96},{X=-20,Y=60,Z=165},13)
     assert(clear.X==450 and clear.Y==35 and clear.Z==165)
@@ -189,6 +261,44 @@ test('ending objectives choose a legal skill from the hand and keep its targets'
       handIndex: targetEnding === 6 ? 1 : 0, targets: [] })
     assert.equal(result.rankedActions[0].action, result.bestAction)
   }
+})
+
+test('a normal 30/40 pair stays playable through DOUBLE_DRINK', () => {
+  simulate(`
+    local cups={{actor=object({}),data=object({DrinkID=30})},{actor=object({}),data=object({DrinkID=40})}}
+    glass_can_select=yes
+    local level,wins=4,0
+    progress.GetCurrentGameLevel=function() return level end
+    progress.GetCurrentLevelWinCount=function() return wins end
+    local function playable()
+        assert(not final_pair(cups))
+        assert(not match_finished(game,cups))
+    end
+    playable()
+    level,wins=3,3
+    playable()
+    level,wins=4,2
+    playable()
+    local asset=object({GetFName=function() return {ToString=function() return "CS_Battle_Glass_Wait_Select" end} end})
+    lists.CBS_ScriptInstance={object({CurrentCommand=object({}),SourceAsset={Get=function() return asset end}})}
+    playable()
+    lists.CBS_ScriptInstance={}
+    runtime.pending_cmd={card_id="DOUBLE_DRINK"}
+    playable()
+    runtime.pending_cmd=nil
+    local win=object({GetFName=function() return {ToString=function() return "CS_Battle_Win" end} end})
+    lists.CBS_ScriptInstance={object({CurrentCommand=object({}),SourceAsset={Get=function() return win end}})}
+    wins=1
+    assert(not final_pair(cups))
+    wins=2
+    assert(final_pair(cups) and match_finished(game,cups))
+    runtime.pending_cmd={card_id="DOUBLE_DRINK"}
+    assert(not final_pair(cups))
+    runtime.pending_cmd=nil
+    lists.CBS_ScriptInstance[2]=object({CurrentCommand=object({}),SourceAsset={Get=function() return asset end}})
+    assert(not final_pair(cups))
+    return "ok"
+  `)
 })
 
 test('victory can leave one stale glass, but a selectable glass still owns input', () => {
@@ -315,13 +425,82 @@ test('the transient final choice uses drink IDs, independent of actor order or a
       return {data=object({DrinkID=id}),actor=object({CanSelect=yes,GetAddress=function() return id end})}
     end
     local glasses={cup(40),cup(30)}
+    progress.GetCurrentGameLevel=function() return 4 end
+    progress.GetCurrentLevelWinCount=function() return 2 end
     lists.BCS_ChobiCommand_WaitSelectGlass={object({SelectionSubsystem=object({IsSelectionEnabled=yes}),
       CandidateGlasses={glasses[1].actor,glasses[2].actor}})}
     local index
     select_glass=function(_,i) index=i end
     assert(ending_glass(glasses,10,yes) and index==1)
+    local win=object({GetFName=function() return {ToString=function() return "CS_Battle_Win" end} end})
+    lists.CBS_ScriptInstance={object({CurrentCommand=lists.BCS_ChobiCommand_WaitSelectGlass[1],
+      SourceAsset={Get=function() return win end}})}
     assert(ending_glass(glasses,9,yes) and index==2)
     assert(not ending_glass({cup(30),cup(5)},10,yes))
+    return "ok"
+  `)
+})
+
+test('boot accepts late autopilot on the game thread and saved titles never select NewGame', () => {
+  simulate(`
+    local now,events=0,{}
+    os.clock=function() return now end
+    local player="/Script/Engine.PlayerController:PlayerTick"
+    loaded[player]=true
+    restart()
+    local boot=object({GetAddress=function() return 1 end,OnFinishFadeOut={GetBindings=function() return {1} end, Broadcast=function() table.insert(events,"finish") end}})
+    lists.WB_Boot_C={boot}
+    local cmd='{"commandId":12,"enabled":true,"outOfMatchMode":"all_endings","targetEnding":11}'
+    local raw=""
+    read_file=function() return raw end
+    export_live_state=function() return nil end
+    local function tick()
+      now=now+4
+      hooks[player](nil,{get=function() return 4 end})
+    end
+    tick()
+    tick()
+    raw=cmd
+    _G.IsInGameThread=function() return false end
+    tick()
+    tick()
+    assert(#events==0)
+    _G.IsInGameThread=yes
+    tick()
+    tick()
+    assert(#events==1 and events[1]=="finish")
+    lists.WB_Boot_C={}
+    game.bIsGamePhase=false
+    objects.BCS_SoulSubsystem=object({})
+    local function no() return false end
+    progress.IsLoading,progress.IsSaving=no,no
+    progress.DoesSaveDataExist=yes
+    progress.IsChallengeUnlocked=no
+    is_pause_or_setting_open=no
+    local title=object({GetAddress=function() return 2 end,IsMenuInputLocked=no,
+      Button_Continue=object({}),Button_NewGame=object({}),Button_Challenge=object({})})
+    lists.WB_Title_C={title}
+    defer_ui=function(w,event)
+      assert(w==title)
+      table.insert(events,event)
+      return true
+    end
+    local function poll()
+      for i=1,2 do now=now+4 assert(outside_poll(cmd,{})) end
+    end
+    title.Button_Continue.GetIsEnabled=no
+    poll()
+    assert(#events==1)
+    title.Button_Continue.GetIsEnabled=yes
+    poll()
+    assert(#events==2 and events[2]:find("Button_Continue_K2Node_ComponentBoundEvent_6_"))
+    progress.IsChallengeUnlocked=yes
+    poll()
+    assert(#events==3 and events[3]:find("Button_Challenge_K2Node_ComponentBoundEvent_4_"))
+    progress.IsChallengeUnlocked=no
+    progress.DoesSaveDataExist=function() return nil end
+    poll()
+    assert(#events==3)
     return "ok"
   `)
 })
