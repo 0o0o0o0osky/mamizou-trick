@@ -35,6 +35,8 @@ function dispatchAutoCommand(answer) {
   const retreat = action.type === 'QUIT_TO_TITLE'
   if (retreat) {
     if (app.options.retreatPolicy === 'off') return
+    const screen = app.liveChoiceMeta?.screen
+    if (screen !== 'BEFORE_START' && !(screen === 'NONE' && app.state.cardPhaseEnded)) return
     app.autoPlay = false
     drawAutoPlay()
     notify(t('paused'))

@@ -26,9 +26,10 @@ test('Bell consumes the item without a trick click and leaves ordinary selection
 })
 
 test('retreat owns exactly one title prompt and refuses unrelated dialogs', () => {
-  for (const scenario of ['normal','mismatch','preexisting','replaced','cancelled']) {
+  for (const scenario of ['normal','mismatch','preexisting','replaced','cancelled','swallowed']) {
     const result = simulate(`
       local scenario="${scenario}"
+      objects.BCS_InputLockSubsystem=object({IsInputLocked=function() return false end})
       local now, opens, clicks, submits = 0,0,0,0
       os.clock=function() return now end
       local addr=2
@@ -44,7 +45,8 @@ test('retreat owns exactly one title prompt and refuses unrelated dialogs', () =
       if scenario=="preexisting" then lists.WB_GameMenu_C={menu} end
       lists.WB_GameMenu_OpenButton_C={object({})}
       StaticFindObject=function() return {K2_SetTimer=function(_,_,method)
-        assert(method=="OpenGameMenu") opens=opens+1 lists.WB_GameMenu_C={menu}
+        assert(method=="OpenGameMenu") opens=opens+1
+        if scenario~="swallowed" or opens>1 then lists.WB_GameMenu_C={menu} end
       end} end
       local raw='{"enabled":true,"commandId":88,"action":{"type":"QUIT_TO_TITLE"}}'
       for i=1,9 do
@@ -56,8 +58,54 @@ test('retreat owns exactly one title prompt and refuses unrelated dialogs', () =
       assert(not runtime.pending_cmd)
       return opens..","..clicks..","..submits
     `)
-    assert.equal(result, scenario === 'normal' ? '1,1,1' : scenario === 'preexisting' ? '0,0,0' : '1,1,0')
+    const expected = { normal: '1,1,1', preexisting: '0,0,0', swallowed: '2,1,1' }
+    assert.equal(result, expected[scenario] ?? '1,1,0', scenario)
   }
+})
+
+test('retreat waits for unlock on every attempt and never extends its deadline', () => {
+  simulate(`
+    local now, locked, opens = 0, true, 0
+    os.clock=function() return now end
+    objects.BCS_InputLockSubsystem=object({IsInputLocked=function() return locked end})
+    lists.WB_GameMenu_OpenButton_C={object({})}
+    StaticFindObject=function() return {K2_SetTimer=function() opens=opens+1 end} end
+    local function tick(time, expected)
+      now=time
+      poll_route_b_command({},{screen="BEFORE_START"},'{"enabled":true,"commandId":88,"action":{"type":"QUIT_TO_TITLE"}}')
+      assert(opens==expected)
+    end
+    tick(0,0)
+    tick(2,0)
+    locked=false
+    tick(3,1)
+    tick(4.79,1)
+    locked=true
+    tick(5,1)
+    locked=false
+    tick(6,2)
+    tick(7.81,3)
+    tick(9.99,3)
+    assert(runtime.pending_cmd)
+    tick(10,3)
+    assert(not runtime.pending_cmd and runtime.LAST_EXEC_MSG:find("菜单响应超时"))
+    return "ok"
+  `)
+})
+
+test('a rerollable deck cancels a stale retreat even while waiting for unlock', () => {
+  simulate(`
+    local locked=true
+    objects.BCS_InputLockSubsystem=object({IsInputLocked=function() return locked end})
+    lists.WB_GameMenu_OpenButton_C={object({})}
+    local raw='{"enabled":true,"commandId":88,"action":{"type":"QUIT_TO_TITLE"}}'
+    poll_route_b_command({},{screen="BEFORE_START"},raw)
+    assert(runtime.pending_cmd)
+    locked=false
+    poll_route_b_command({},{screen="DRINK_DECK",canReroll=true,rerollCost=0},raw)
+    assert(not runtime.pending_cmd and runtime.LAST_EXEC_MSG:find("选择阶段已变更"))
+    return "ok"
+  `)
 })
 
 test('live overflow selections are rescored after each discarded copy', () => {

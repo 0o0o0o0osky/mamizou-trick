@@ -109,6 +109,28 @@ test.describe('desktop autopilot', () => {
     assert.equal(await page.getAttribute('#autoPlay', 'aria-pressed'), 'true')
   })
 
+  test('a stale retreat cannot pause autoplay or bypass a free or affordable deck reroll', async t => {
+    const { page, commands, nextCommand } = await autopilot(t, browser)
+    for (const cost of [0, 10]) {
+      const pulse = nextCommand()
+      const armed = await page.evaluate(async ([state, pilot, rerollCost]) => {
+        const { app } = await import(state)
+        const { sendCurrentAutoCommand } = await import(pilot)
+        app.autoPlay = true
+        app.standby = false
+        app.options.retreatPolicy = 'always'
+        app.state.coins = 100
+        app.liveChoiceMeta = { screen: 'DRINK_DECK', canReroll: true, rerollCost }
+        app.lastAnswer = { result: { bestAction: { type: 'QUIT_TO_TITLE' } } }
+        sendCurrentAutoCommand()
+        return app.autoPlay
+      }, ['/modules/state.js', '/modules/autopilot.js', cost] as const)
+      await pulse
+      assert.equal(armed, true)
+      assert.equal(commands.at(-1).action, null)
+    }
+  })
+
   test('retries a failed solve on the next identical snapshot', async t => {
     const { page, write, pollAfter, commands, nextCommand } = await autopilot(t, browser)
     await page.route('**/api/solve', route => route.fulfill({ status: 503, json: { error: 'busy' } }), { times: 1 })

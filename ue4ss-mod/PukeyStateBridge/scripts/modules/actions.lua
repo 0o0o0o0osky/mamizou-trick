@@ -120,7 +120,7 @@ function poll_route_b_command(glasses, choice_meta, raw)
     runtime.startup_command = nil
     if runtime.pending_cmd and runtime.pending_cmd.type == "QUIT_TO_TITLE" then
         runtime.LAST_COMMAND_ID = cmd_id
-        return retreat(runtime.pending_cmd)
+        return retreat(runtime.pending_cmd, choice_meta)
     end
     if raw:find('"QUIT_TO_TITLE"') and cmd_id == runtime.LAST_COMMAND_ID then return end
     if runtime.trick_coin and (os.time() > runtime.trick_coin.expires or
@@ -216,7 +216,7 @@ function poll_route_b_command(glasses, choice_meta, raw)
     if not runtime.pending_cmd and screen ~= "FAM_RULE" and screen ~= "DRINK_DECK" then return end
 
     if runtime.pending_cmd and runtime.pending_cmd.type == "QUIT_TO_TITLE" then
-        return retreat(runtime.pending_cmd)
+        return retreat(runtime.pending_cmd, choice_meta)
     end
 
     -- Respect user opening Settings / Game Pause menu
