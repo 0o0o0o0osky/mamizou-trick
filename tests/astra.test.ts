@@ -37,6 +37,16 @@ test('blind ties stay stable for each turn and spread across spatial cups', asyn
     assert.equal((await post('solve', { state })).data.bestDrinkCupIndex, 0)
   }
 })
+test('manual Oracle commands publish only explicit booleans', async t => {
+  const { saved, post } = await start(t)
+  for (const oracle of [true, false, 'true', undefined]) {
+    await post('command', { enabled: false, oracle })
+    const command = JSON.parse(readFileSync(join(saved, 'PukeyBridge', 'command.json'), 'utf8'))
+    assert.equal(command.enabled, false)
+    assert.equal(command.oracle, typeof oracle === 'boolean' ? oracle : undefined)
+  }
+})
+
 test('Astra publishes whole commands in arrival order even when Stop finishes reading first', async t => {
   const {saved,post,url} = await start(t)
   const dir = join(saved,'PukeyBridge')

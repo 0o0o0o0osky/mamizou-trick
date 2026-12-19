@@ -93,6 +93,7 @@ async function publishCommand(req: IncomingMessage) {
     commandId: lastCommandId,
     timestamp: Math.floor(Date.now() / 1000),
     enabled: payload.enabled === true,
+    oracle: typeof payload.oracle === 'boolean' ? payload.oracle : undefined,
     outOfMatchMode: outside,
     targetEnding: outside === 'all_endings'
       && typeof payload.targetEnding === 'number' && Number.isInteger(payload.targetEnding)

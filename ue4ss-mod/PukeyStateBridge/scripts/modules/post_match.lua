@@ -55,10 +55,11 @@ local function stable(key, delay, interval)
 end
 
 local lastStep
-local function observe(mgs,glasses)
+function observe_scene(mgs,glasses,raw)
+    runtime.waiting_glass, runtime.glass_request = nil, nil
+    if not valid(mgs) or outside_settings(raw) ~= "all_endings" then return end
     local parts={tostring(mgs.CurrentPhase),tostring(#glasses)}
     runtime.waiting_glass=false
-    runtime.glass_request=nil
     runtime.staff_roll=false
     runtime.room_choice=false
     for _,inst in ipairs(FindAllOf("CBS_ScriptInstance") or {}) do
@@ -259,7 +260,6 @@ function outside_poll(raw,glasses)
     if not prog or not soul then return end
     if mgs and mode=="all_endings" then
         runtime.guard_inputs=pace<=0.3
-        observe(mgs,glasses)
     end
     target=ending_goal(mode,target,prog,soul)
     local finished=battle==true and match_finished(mgs,glasses)

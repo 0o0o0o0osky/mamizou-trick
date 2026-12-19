@@ -41,7 +41,7 @@ $('autoPlay').onclick = () => {
     sendCurrentAutoCommand()
   } else {
     app.retreatPending = null
-    api('command', { enabled: false, mode: app.options.mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
+    api('command', { enabled: false, mode: app.options.mode, paceMs: currentPaceMs(), oracle: app.oracle, action: null }).catch(() => {})
     appendLog('exec', 'execTag', 'stoppedLog')
     notify(t('stopped'))
   }
@@ -49,6 +49,8 @@ $('autoPlay').onclick = () => {
 
 $('oracleBtn').onclick = () => {
   app.oracle = !app.oracle
+  api('command', { enabled: app.autoPlay, outOfMatchMode: app.outOfMatchMode, targetEnding: app.targetEnding,
+    mode: app.options.mode, paceMs: currentPaceMs(), oracle: app.oracle, action: null }).catch(() => {})
   drawOracle()
   document.body.classList.toggle('oracle',app.oracle)
   app.truth = []

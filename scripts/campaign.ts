@@ -44,6 +44,7 @@ const earned = new Set<number>()
 let searchGoal: number | undefined
 let challengeRecord = ''
 let retreating = false
+let retreatAt = 0
 async function send(targetEnding: number, extra: object = {}) {
   if (stopped || controlValue !== read()) return false
   await api('command', { enabled: true, autoPlay: true, targetEnding, outOfMatchMode: 'all_endings',
@@ -64,9 +65,10 @@ async function step() {
   const s: BridgeSnapshot & { connected: boolean } = await api('live')
   const { state, choiceMeta, outOfMatch: progress } = s
   // A retreat owns the command mailbox through the confirmation dialog.
-  // Only re-arm the outside route once the title has actually appeared.
   if (retreating) {
-    if (!s.connected || progress?.phase !== 'TITLE') return
+    const released = progress?.phase === 'TITLE' || s.lastExec?.includes('撤退已暂停')
+      || Date.now() - retreatAt > 15000
+    if (!released) return
     retreating = false
     previous = decision = ''
   }
@@ -106,7 +108,8 @@ async function step() {
   const screen = choiceMeta?.screen
   const now = Date.now()
   const playing = s.connected && state && s.phase === 'SHOWDOWN' && progress?.phase === 'SHOWDOWN'
-  const active = playing && (screen === 'BEFORE_START' || (screen === 'NONE' && state.cardPhaseEnded))
+  const active = playing && state.turn === 'PLAYER'
+    && (screen === 'BEFORE_START' || (screen === 'NONE' && state.cardPhaseEnded))
   const summary = [progress?.achievedEndings, progress?.phase, progress?.gameLevel, progress?.levelWins,
     progress?.lp, progress?.iceCount, progress?.paintingsSeen, progress?.oneNightCount, state?.round,
     state?.match, state?.player?.drunkenness, state?.goddess?.drunkenness, screen, s.lastExec].join(' ')
@@ -132,6 +135,7 @@ async function step() {
     ? action.targets[1] === 0 ? 'HEAVEN' : 'HELL' : 'RANDOM'
   if (!await send(target, { action, mode: solution.mode, fallbackCupIndex: solution.bestDrinkCupIndex, coinFace })) return
   retreating = action.type === 'QUIT_TO_TITLE'
+  if (retreating) retreatAt = Date.now()
   log(solution.mode, JSON.stringify(action), JSON.stringify(state.cups), JSON.stringify(state.remainingPool))
   decided = Date.now()
   decision = key

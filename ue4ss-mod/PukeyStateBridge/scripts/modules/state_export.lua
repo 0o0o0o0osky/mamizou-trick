@@ -104,14 +104,20 @@ function build_live_state_json(glasses, choice_meta)
         drinking_deal = nil
     end
     local turn = "PLAYER"
-    if screen == "NONE" and (ended or drinking_deal == deal) then
+    local pair_resolving = os.clock() < (runtime.pair_until or 0)
+    if screen == "NONE" and (ended or drinking_deal == deal or pair_resolving) then
         drinking_deal = deal
         ended = true
         turn = "GODDESS"
-        for _, cup in ipairs(glasses) do
-            if not cup.hidden and glass_can_select(cup.actor) then
-                turn = "PLAYER"
-                break
+        -- A cup can remain selectable while Fam takes over after DOUBLE_DRINK.
+        -- Outside all_endings the scene is unobserved, so retain actor detection.
+        if not pair_resolving and (runtime.waiting_glass == nil
+            or (runtime.waiting_glass and runtime.glass_request)) then
+            for _, cup in ipairs(glasses) do
+                if not cup.hidden and glass_can_select(cup.actor) then
+                    turn = "PLAYER"
+                    break
+                end
             end
         end
     end
@@ -335,11 +341,12 @@ function build_live_state_json(glasses, choice_meta)
     )
 end
 
-function export_live_state(force)
+function export_live_state(force, raw)
     local glasses, choice_meta
     local ok, payload = checked("Build live state", function()
         local mgs = FindFirstOf("BCS_MainGameSubsystem")
         glasses = get_live_glasses()
+        observe_scene(mgs, glasses, raw)
         choice_meta = detect_choice_meta(mgs)
         return build_live_state_json(glasses, choice_meta)
     end)

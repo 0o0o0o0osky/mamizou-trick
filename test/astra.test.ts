@@ -270,7 +270,7 @@ test.describe('desktop autopilot', () => {
       await pollAfter(1)
       await pulse
       assert.deepEqual(commands[before], { enabled: true, outOfMatchMode: 'all_endings',
-        targetEnding: 6, mode: 'PUSH_WIN', paceMs: 1800, action: null })
+        targetEnding: 6, mode: 'PUSH_WIN', paceMs: 1800, oracle: false, action: null })
     }
   })
 })
@@ -385,7 +385,12 @@ test('desktop skins fit all three viewports in standby and live play, with Oracl
   })
   write(match)
   await page.locator('#settings').click()
+  const oracleRequest = page.waitForRequest('**/api/command')
   await page.locator('#oracleBtn').click()
+  const command = (await oracleRequest).postDataJSON()
+  assert.equal(command.enabled, false)
+  assert.equal(command.oracle, true)
+  assert.equal(command.action, null)
   await page.locator('#drawer [data-close]').first().click()
   await page.waitForSelector('.cup.seen')
   await page.locator('#decisions[aria-busy=true]').getByText('少女祈祷中...').waitFor()

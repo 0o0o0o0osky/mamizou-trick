@@ -30,9 +30,13 @@ local function current_coin_face(widget)
     if ok and type(front) == "boolean" then return front and "HEAVEN" or "HELL" end
 end
 
-local function coin_input_ready(widget)
+local function input_locked()
     local lock = FindFirstOf("BCS_InputLockSubsystem")
-    if lock and lock:IsValid() and lock:IsInputLocked() then return false end
+    return lock and lock:IsValid() and lock:IsInputLocked()
+end
+
+local function coin_input_ready(widget)
+    if input_locked() then return false end
     local button = widget.Button_24
     return widget:GetIsEnabled() and button and button:IsValid()
         and button:IsVisible() and button:GetIsEnabled()
@@ -155,7 +159,10 @@ function poll_bridge_command(glasses, choice_meta, raw)
     -- A card animation may briefly expose selectable actors. Only a fresh
     -- recommendation from the new window may end a hand or drink a cup.
     if runtime.guard_inputs and not (runtime.pending_cmd and runtime.pending_cmd.stage) then
-        local can_play=screen=="BEFORE_START" and runtime.waiting_hand
+        -- A long tick gap can skip the trick selection script frame.
+        local can_play = screen == "BEFORE_START" and (runtime.waiting_hand or
+            (widget and widget:IsValid() and widget:IsVisible() and widget:GetIsEnabled()
+                and os.clock() - (runtime.screen_entered_at or 0) >= 1.5 and not input_locked()))
         local can_drink=screen=="NONE" and runtime.waiting_glass and os.clock()>(runtime.pair_until or 0)
         if not can_play and not can_drink then
             runtime.pending_cmd=nil

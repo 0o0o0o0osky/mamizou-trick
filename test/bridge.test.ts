@@ -5,6 +5,31 @@ import { snapshotToGameState } from '../src/bridge/stateWatcher.ts'
 import { solve } from '../src/solver/solver.ts'
 import { simulate } from './bridge-simulator.ts'
 
+test('DOUBLE_DRINK leaves the selectable 45° cup to Fam when the glass prompt closes', () => {
+  const frames = JSON.parse(simulate(`
+    local frames = {}
+    get_live_glasses = function() return {{actor=object({CanSelect=yes}), data=object({Alcohol=45})}} end
+    detect_choice_meta = function() return {screen="NONE"} end
+    write_file = function(_, payload) table.insert(frames, payload) return true end
+    local function named(name)
+      return object({GetFName=function() return {ToString=function() return name end} end})
+    end
+    local asset = named("CS_Battle_Glass_Wait_Select")
+    local cmd = object({GetClass=function() return named("BCS_ChobiCommand_WaitSelectGlass") end,
+      GetAddress=function() return 42 end})
+    local raw = '{"enabled":true,"commandId":123,"outOfMatchMode":"all_endings"}'
+    lists.CBS_ScriptInstance = {object({CurrentCommand=cmd, SourceAsset={Get=function() return asset end}})}
+    export_live_state(true, raw)
+    runtime.pair_until = os.clock() + 3
+    export_live_state(true, raw)
+    runtime.pair_until = nil
+    lists.CBS_ScriptInstance = {}
+    export_live_state(true, raw)
+    return "[" .. table.concat(frames, ",") .. "]"
+  `))
+  assert.deepEqual(frames.map(({ state }) => state.turn), ['PLAYER', 'GODDESS', 'GODDESS'])
+})
+
 test('drinking stays active while Fam chooses, then returns control to the player', () => {
   const frames = JSON.parse(simulate(`
     local cups, frames = {}, {}

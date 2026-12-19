@@ -17,7 +17,7 @@ function sendAutoPulse(targetEnding = app.targetEnding) {
   if (app.retreatPending) return
   lastOutsidePulse = Date.now()
   api('command', { enabled: true, outOfMatchMode: app.outOfMatchMode, targetEnding,
-    mode: app.options.mode, paceMs: currentPaceMs(), action: null }).catch(() => {})
+    mode: app.options.mode, paceMs: currentPaceMs(), oracle: app.oracle, action: null }).catch(() => {})
 }
 
 function keepModalAlive() {
@@ -75,6 +75,7 @@ function dispatchAutoCommand(answer) {
     enabled: true, outOfMatchMode: retreat ? 'off' : app.outOfMatchMode, targetEnding: app.targetEnding,
     mode: app.options.mode,
     paceMs: currentPaceMs(),
+    oracle: app.oracle,
     fallbackCupIndex: answer.bestDrinkCupIndex ?? 0,
     coinFace: hasCoinFace(action) ? (action.targets[1] === 0 ? 'HEAVEN' : 'HELL') : 'RANDOM',
     action,

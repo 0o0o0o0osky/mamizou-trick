@@ -228,6 +228,38 @@ test('hot reload replaces all modules once, keeping runtime and original callbac
   `)
 })
 
+test('manual Oracle changes force the next state export and hide values again on disable', () => {
+  const [before, on, off] = JSON.parse(simulate(setup + `
+    local command, writes, forces = "", {}, {}
+    read_file = function(path) if path == COMMAND_FILE then return command end end
+    get_live_glasses = function()
+      return {{actor=object({}),data=object({Alcohol=7,DefaultAlcohol=7})}}
+    end
+    detect_choice_meta = function() return {screen="NONE"} end
+    write_file = function(path, data)
+      if path == STATE_FILE then table.insert(writes, data) end
+      return true
+    end
+    local export = export_live_state
+    export_live_state = function(force, raw)
+      table.insert(forces, force)
+      return export(force, raw)
+    end
+    frame(0.25)
+    assert(not runtime.ORACLE_MODE and #writes == 1)
+    command = '{"commandId":1,"enabled":false,"oracle":true,"action":null}'
+    frame(0.25)
+    assert(runtime.ORACLE_MODE and forces[2] and #writes == 2)
+    command = '{"commandId":2,"enabled":false,"oracle":false}'
+    frame(0.25)
+    assert(not runtime.ORACLE_MODE and forces[3] and #writes == 3)
+    return "["..table.concat(writes,",").."]"
+  `))
+  assert.deepEqual(before.oracle, { enabled: false })
+  assert.deepEqual(on.oracle, { enabled: true, cupValues: [7] })
+  assert.deepEqual(off.oracle, { enabled: false })
+})
+
 test('invalid frame deltas fall back to clock time and diagnostics run once per id', () => {
   simulate(setup + `
     local now, forced, count = 10, 0, 0

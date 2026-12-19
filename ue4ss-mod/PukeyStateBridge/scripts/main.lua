@@ -34,11 +34,17 @@ local function diagnostics(raw)
     local runtime = bridge.runtime
     if not id or id == runtime.startup_command or id == runtime.diagnostic_id then return end
     local action = raw:match('"diagnostic"%s*:%s*"([A-Z_]+)"')
-    if not action then return end
+    local oracle = raw:match('"oracle"%s*:%s*(%a+)%s*[,}]')
+    if not action and oracle ~= "true" and oracle ~= "false" then return end
     runtime.diagnostic_id = id
+    local previous = runtime.ORACLE_MODE
+    if oracle == "true" or oracle == "false" then
+        runtime.ORACLE_MODE = oracle == "true"
+    elseif action == "TOGGLE_ORACLE" then
+        runtime.ORACLE_MODE = not previous
+    end
     if action == "PROBE" then bridge.dump_bridge_probe() end
-    if action == "TOGGLE_ORACLE" then runtime.ORACLE_MODE = not runtime.ORACLE_MODE end
-    return action == "EXPORT" or action == "TOGGLE_ORACLE"
+    return action == "EXPORT" or previous ~= runtime.ORACLE_MODE
 end
 
 local elapsed, fast, normal, reload = 0, 0, 0, 0
@@ -69,7 +75,7 @@ local function game_tick(path, delta)
             bridge.log_msg(string.format("Poll #%d elapsed=%.3f clock=%.3f modal=%d", polls, elapsed, now, reports))
         end
         local raw = bridge.read_file(bridge.COMMAND_FILE) or ""
-        local glasses, meta = bridge.export_live_state(diagnostics(raw) or false)
+        local glasses, meta = bridge.export_live_state(diagnostics(raw) or false, raw)
         if glasses then
             if not bridge.outside_poll(raw,glasses) then bridge.poll_bridge_command(glasses, meta, raw) end
         elseif bridge.outside_settings(raw) then

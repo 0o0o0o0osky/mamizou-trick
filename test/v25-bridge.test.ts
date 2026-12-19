@@ -6,6 +6,30 @@ import { start } from './astra-server.ts'
 import { solveRequest } from '../web/astra/server/solver.ts'
 import { simulate } from './bridge-simulator.ts'
 
+test('a missed hand signal recovers only after 1.5 seconds with unlocked input', () => {
+  simulate(`
+    runtime.guard_inputs, runtime.waiting_hand = true, false
+    automation_allowed = yes
+    is_pause_or_setting_open = yes -- stop after command admission
+    local now, locked = 10, false
+    os.clock = function() return now end
+    objects.BCS_InputLockSubsystem = object({IsInputLocked=function() return locked end})
+    local meta = {screen="BEFORE_START", widget=object({GetAddress=function() return 1 end})}
+    local function poll(id)
+      poll_bridge_command({}, meta, '{"enabled":true,"type":"PLAY_CARD","cardId":"INSPECT","commandId":'..id..'}')
+      return runtime.pending_cmd
+    end
+    assert(not poll(1))
+    now = 11.49
+    assert(not poll(2))
+    now, locked = 11.5, true
+    assert(not poll(3))
+    locked = false
+    assert(poll(4).card_id == "INSPECT")
+    return "ok"
+  `)
+})
+
 test('only an enabled command can opt in to outside actions', async t => {
   const { saved, post } = await start(t)
   for (const [enabled, mode, target, expected] of [
